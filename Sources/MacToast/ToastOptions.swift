@@ -49,24 +49,64 @@ public enum ToastKind: Sendable, Hashable {
     }
 }
 
+/// Internal screen-aligned anchor grid for non-coordinate placements.
+enum ToastScreenPosition: Equatable, Sendable {
+    case topLeft
+    case top
+    case topRight
+    case left
+    case center
+    case right
+    case bottomLeft
+    case bottom
+    case bottomRight
+}
+
 /// Target placement strategy for a floating toast panel.
 public enum ToastPlacement {
-    /// Centered near the top of `screen` (below the menu bar and hardware notch).
+    /// Top-left corner of `screen` (within `visibleFrame`).
+    case topLeft(screen: NSScreen? = nil)
+    /// Top-centered on `screen` (below the menu bar and hardware notch).
     case top(screen: NSScreen? = nil)
+    /// Top-right corner of `screen` (within `visibleFrame`).
+    case topRight(screen: NSScreen? = nil)
+    /// Vertically centered on the left edge of `screen`.
+    case left(screen: NSScreen? = nil)
+    /// Centered inside `screen`.
+    case center(screen: NSScreen? = nil)
+    /// Vertically centered on the right edge of `screen`.
+    case right(screen: NSScreen? = nil)
+    /// Bottom-left corner of `screen` (within `visibleFrame`).
+    case bottomLeft(screen: NSScreen? = nil)
+    /// Bottom-centered on `screen` (above the Dock when visible).
+    case bottom(screen: NSScreen? = nil)
+    /// Bottom-right corner of `screen` (within `visibleFrame`).
+    case bottomRight(screen: NSScreen? = nil)
     /// Anchored near `point` in AppKit global coordinates, optionally preferring `screen`.
     case near(point: CGPoint, screen: NSScreen? = nil)
     /// Anchored near the current mouse cursor, optionally preferring `screen`.
     case cursor(screen: NSScreen? = nil)
-}
 
-/// VoiceOver announcement behavior for a toast presentation.
-public enum ToastAnnouncement: Sendable, Equatable {
-    /// Automatically announces the banner message when using the string-based `show` API.
-    case automatic
-    /// Announces the specified localized string.
-    case text(String)
-    /// Suppresses automatic VoiceOver announcements.
-    case none
+    /// Top-left corner of the resolved screen.
+    public static var topLeft: ToastPlacement { .topLeft(screen: nil) }
+    /// Top-centered on the resolved screen.
+    public static var top: ToastPlacement { .top(screen: nil) }
+    /// Top-right corner of the resolved screen.
+    public static var topRight: ToastPlacement { .topRight(screen: nil) }
+    /// Left-centered on the resolved screen.
+    public static var left: ToastPlacement { .left(screen: nil) }
+    /// Centered on the resolved screen.
+    public static var center: ToastPlacement { .center(screen: nil) }
+    /// Right-centered on the resolved screen.
+    public static var right: ToastPlacement { .right(screen: nil) }
+    /// Bottom-left corner of the resolved screen.
+    public static var bottomLeft: ToastPlacement { .bottomLeft(screen: nil) }
+    /// Bottom-centered on the resolved screen.
+    public static var bottom: ToastPlacement { .bottom(screen: nil) }
+    /// Bottom-right corner of the resolved screen.
+    public static var bottomRight: ToastPlacement { .bottomRight(screen: nil) }
+    /// Anchored near the current mouse cursor.
+    public static var cursor: ToastPlacement { .cursor(screen: nil) }
 }
 
 /// Reason a toast presentation ended.
@@ -85,32 +125,49 @@ public struct ToastHandle: Sendable, Hashable {
     }
 }
 
-/// Configuration options controlling toast placement, timing, coalescing, and accessibility.
+/// Configuration options controlling toast placement, timing, coalescing, and sizing.
 public struct ToastOptions {
     public static var `default`: ToastOptions {
         ToastOptions()
     }
 
+    /// Target screen placement strategy.
     public var placement: ToastPlacement
+
+    /// Display duration before automatic dismissal.
+    ///
+    /// When `nil`, string-based `Toast.show` uses `ToastKind`'s default duration
+    /// (2s for `.info`/`.success`, 4s for `.warning`/`.error`), and custom view `Toast.show` uses 2s.
+    /// Effective durations are clamped to `[0.5s, 30s]`.
     public var duration: Duration?
+
+    /// Optional deduplication key for suppressing rapid repeated toasts.
+    ///
+    /// When a new presentation arrives within `coalesceWindow` (measured from the active toast's
+    /// initial presentation time) with a matching `coalesceKey`, on the same screen and placement
+    /// region (within 4pt for anchored placements), and neither presentation provides an `onDismiss`
+    /// handler, the active toast's view and handle are preserved and its dismissal deadline is extended.
     public var coalesceKey: String?
+
+    /// Time window from the initial presentation during which matching `coalesceKey` calls coalesce.
     public var coalesceWindow: Duration
-    public var announcement: ToastAnnouncement
+
+    /// Maximum content width in points before clamping to the target screen's visible frame.
+    ///
+    /// Non-finite or non-positive values fall back to `420`.
     public var maxWidth: CGFloat
 
     public init(
-        placement: ToastPlacement = .top(),
+        placement: ToastPlacement = .top,
         duration: Duration? = nil,
         coalesceKey: String? = nil,
         coalesceWindow: Duration = .milliseconds(400),
-        announcement: ToastAnnouncement = .automatic,
         maxWidth: CGFloat = 420
     ) {
         self.placement = placement
         self.duration = duration
         self.coalesceKey = coalesceKey
         self.coalesceWindow = coalesceWindow
-        self.announcement = announcement
         self.maxWidth = maxWidth
     }
 }

@@ -20,13 +20,13 @@ public struct ToastBannerView: View {
             Image(systemName: kind.symbolName)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(kind.tint)
-                .accessibilityHidden(true)
 
             Text(message)
                 .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
                 .lineLimit(8)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -46,20 +46,19 @@ public struct ToastBannerView: View {
 public struct ToastIconHUDView: View {
     private let systemImage: String
     private let tint: Color
-    private let accessibilityLabelText: String?
 
     public init(
         systemImage: String,
-        tint: Color = .green,
-        accessibilityLabel: String? = nil
+        tint: Color = .green
     ) {
         self.systemImage = systemImage
         self.tint = tint
-        self.accessibilityLabelText = accessibilityLabel
     }
 
     public var body: some View {
-        iconImage
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(tint)
             .frame(width: 40, height: 40)
             .background {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -70,18 +69,5 @@ public struct ToastIconHUDView: View {
                     .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
             }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    @ViewBuilder
-    private var iconImage: some View {
-        let base = Image(systemName: systemImage)
-            .font(.system(size: 18, weight: .bold))
-            .foregroundStyle(tint)
-
-        if let accessibilityLabelText {
-            base.accessibilityLabel(Text(accessibilityLabelText))
-        } else {
-            base.accessibilityHidden(true)
-        }
     }
 }

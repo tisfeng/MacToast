@@ -1,0 +1,540 @@
+//
+//  ToastTests.swift
+//  MacToastTests
+//
+
+import AppKit
+import os
+import SwiftUI
+@testable import MacToast
+import Testing
+
+@Suite("Toast Integration")
+@MainActor
+struct ToastTests {
+    @Test("Handles re-entrant show inside onDismiss(.replaced) without state split")
+    func reentrantShowInReplacedCallback() async {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        var events: [String] = []
+        var cHandle: ToastHandle?
+
+        let aHandle = toast.show("A", onDismiss: { reason in
+            events.append("A:\(reason)")
+            if reason == .replaced {
+                cHandle = toast.show("C", onDismiss: { cReason in
+                    events.append("C:\(cReason)")
+                })
+            }
+        })
+
+        let bHandle = toast.show("B", onDismiss: { reason in
+            events.append("B:\(reason)")
+        })
+
+        #expect(aHandle != bHandle)
+        #expect(cHandle != nil)
+        #expect(presenter.activeToken == cHandle?.id)
+        #expect(presenter.isVisible)
+        #expect(events == ["A:replaced", "B:replaced"])
+
+        toast.dismiss(bHandle)
+        #expect(presenter.isVisible)
+        #expect(presenter.activeToken == cHandle?.id)
+
+        await clock.advance(by: .seconds(2))
+        await Task.yield()
+
+        #expect(!presenter.isVisible)
+        #expect(presenter.activeToken == nil)
+        #expect(events == ["A:replaced", "B:replaced", "C:timeout"])
+    }
+
+    @Test("Handles re-entrant dismissAll inside onDismiss(.replaced)")
+    func reentrantDismissAllInReplacedCallback() async {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        var events: [String] = []
+        _ = toast.show("A", onDismiss: { reason in
+            events.append("A:\(reason)")
+            if reason == .replaced {
+                toast.dismissAll()
+            }
+        })
+
+        _ = toast.show("B", onDismiss: { reason in
+            events.append("B:\(reason)")
+        })
+
+        #expect(!presenter.isVisible)
+        #expect(presenter.activeToken == nil)
+        #expect(events == ["A:replaced", "B:dismissed"])
+
+        await clock.advance(by: .seconds(5))
+        await Task.yield()
+        #expect(events == ["A:replaced", "B:dismissed"])
+    }
+
+    @Test("Aborts outer presentation when content builder or measurement re-enters")
+    func reentrantContentBuilderAndMeasurement() {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        var events: [String] = []
+        _ = toast.show("A", onDismiss: { events.append("A:\($0)") })
+
+        // Case 1: Re-entry during @ViewBuilder construction
+        _ = toast.show(onDismiss: { events.append("B:\($0)") }) {
+            _ = toast.show("C", onDismiss: { events.append("C:\($0)") })
+            return Text("B")
+        }
+
+        #expect(events == ["A:replaced", "B:dismissed"])
+        #expect(presenter.presentCount == 2)
+        #expect(presenter.isVisible)
+
+        // Case 2: Re-entry during SwiftUI view measurement before commit
+        presenter.onMeasure = {
+            _ = toast.show("D", onDismiss: { events.append("D:\($0)") })
+        }
+        _ = toast.show(onDismiss: { events.append("E:\($0)") }) {
+            Text("E")
+        }
+
+        #expect(events == ["A:replaced", "B:dismissed", "C:replaced", "E:dismissed"])
+        #expect(presenter.presentCount == 3)
+        #expect(presenter.isVisible)
+    }
+
+    @Test("Schedules dismissal using absolute deadline and extends deadline when coalesced")
+    func absoluteDeadlineAndCoalescing() async {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        let options1 = ToastOptions(duration: .seconds(2), coalesceKey: "copy", coalesceWindow: .milliseconds(500))
+        let h1 = toast.show("Copied", options: options1)
+        let firstExpectedDeadline = clock.now.advanced(by: .seconds(2))
+        await clock.waitUntilScheduledCount(1)
+        #expect(clock.lastDeadline == firstExpectedDeadline)
+
+        await clock.advance(by: .milliseconds(300))
+        let options2 = ToastOptions(duration: .seconds(4), coalesceKey: "copy", coalesceWindow: .milliseconds(500))
+        let h2 = toast.show("Copied again", options: options2)
+        let secondExpectedDeadline = clock.now.advanced(by: .seconds(4))
+        await clock.waitUntilScheduledCount(2)
+        #expect(h2 == h1)
+        #expect(presenter.presentCount == 1)
+        #expect(clock.lastDeadline == secondExpectedDeadline)
+
+        await clock.advance(by: .seconds(3))
+        await Task.yield()
+        #expect(presenter.isVisible)
+
+        await clock.advance(by: .seconds(1))
+        await Task.yield()
+        #expect(!presenter.isVisible)
+    }
+
+    @Test("Synchronously reports dismissed for empty messages or missing screens without disturbing active toast")
+    func emptyMessageAndMissingScreen() {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        var reasons: [ToastDismissReason] = []
+        let activeHandle = toast.show("Active")
+        #expect(presenter.isVisible)
+
+        let emptyHandle = toast.show("   \n ", onDismiss: { reasons.append($0) })
+        #expect(emptyHandle != activeHandle)
+        #expect(reasons == [.dismissed])
+        #expect(presenter.isVisible)
+        #expect(presenter.activeToken == activeHandle.id)
+
+        resolver.nextResolvedScreen = nil
+        let missingScreenHandle = toast.show("No screen", onDismiss: { reasons.append($0) })
+        #expect(missingScreenHandle != activeHandle)
+        #expect(reasons == [.dismissed, .dismissed])
+        #expect(presenter.activeToken == activeHandle.id)
+    }
+
+    @Test("Cancels timer and invalidates presenter when self-constructed Toast deallocates")
+    func deinitCleansUpSelfConstructedToast() async {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+
+        var scopedToast: Toast? = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+        _ = scopedToast?.show("Scoped")
+        await clock.waitUntilScheduledCount(1)
+        #expect(presenter.isVisible)
+        #expect(clock.activeWaiterCount == 1)
+        scopedToast = nil
+
+        // Allow MainActor cleanup task scheduled in deinit to run.
+        await presenter.waitUntilInvalidated()
+
+        #expect(presenter.invalidateCount == 1)
+        #expect(!presenter.isVisible)
+        #expect(clock.activeWaiterCount == 0)
+    }
+
+    @Test("Repositions or dismisses active toast on screen parameter change notifications")
+    func screenParameterChangeHandling() async {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let center = NotificationCenter()
+        let toast = Toast(
+            panelPresenter: presenter,
+            screenResolver: resolver,
+            clock: clock,
+            notificationCenter: center
+        )
+
+        var reasons: [ToastDismissReason] = []
+        _ = toast.show("Resizable", onDismiss: { reasons.append($0) })
+        #expect(presenter.isVisible)
+
+        let resized = ResolvedScreen(
+            screenID: 1,
+            visibleFrame: CGRect(x: 0, y: 60, width: 1280, height: 740),
+            screenPosition: .top,
+            anchorPoint: nil,
+            explicitDescriptor: nil,
+            resolvedDescriptor: ScreenDescriptor(id: 1, frame: CGRect(x: 0, y: 0, width: 1280, height: 800))
+        )
+        resolver.nextReResolvedScreen = resized
+        center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        await Task.yield()
+
+        #expect(presenter.repositionCount == 1)
+        #expect(presenter.lastFrame?.maxY ?? 0 <= resized.visibleFrame.maxY)
+        #expect(presenter.isVisible)
+
+        resolver.nextReResolvedScreen = nil
+        center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        await Task.yield()
+
+        #expect(!presenter.isVisible)
+        #expect(reasons == [.dismissed])
+    }
+
+    @Test("Supports static convenience API via Toast.shared")
+    func staticConvenienceAPI() {
+        let handle = Toast.show("   ")
+        Toast.dismiss(handle)
+        let emptyAtCorner = Toast.show("   ", kind: .info, at: .topRight)
+        Toast.dismiss(emptyAtCorner)
+        Toast.dismissAll()
+    }
+
+    @Test("Presents banner and custom views at explicit screen positions with at: convenience API")
+    func explicitPlacementConvenienceAPI() {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        _ = toast.show("Top Right", kind: .success, at: .topRight)
+        #expect(presenter.lastFrame == CGRect(x: 1224, y: 815, width: 200, height: 44))
+
+        _ = toast.show("Top Left", kind: .info, at: .topLeft)
+        #expect(presenter.lastFrame == CGRect(x: 16, y: 815, width: 200, height: 44))
+
+        _ = toast.show(at: .bottomLeft, duration: .seconds(1)) {
+            ToastIconHUDView(systemImage: "checkmark", tint: .green)
+        }
+        #expect(presenter.lastFrame == CGRect(x: 16, y: 16, width: 200, height: 44))
+
+        _ = toast.show("Center", at: .center)
+        #expect(presenter.lastFrame == CGRect(x: 620, y: 415.5, width: 200, height: 44))
+    }
+
+    @Test("Measures ToastBannerView and ToastIconHUDView cleanly across short, long Chinese, and narrow bounds")
+    func bannerAndHUDViewSizing() {
+        let shortController = NSHostingController(
+            rootView: ToastBannerView(message: "Saved", kind: .success)
+        )
+        shortController.sizingOptions = []
+        let shortSize = shortController.sizeThatFits(in: CGSize(width: 420, height: 400))
+        #expect(shortSize.width > 0 && shortSize.width <= 420)
+        #expect(shortSize.height > 0 && shortSize.height <= 400)
+
+        let longChinese = "这是一段用于测试自动换行与高度测量的较长中文提示内容，包含多行说明以及连续字符 https://example.com/very/long/path/without/spaces。"
+        let narrowController = NSHostingController(
+            rootView: ToastBannerView(message: longChinese, kind: .warning)
+        )
+        narrowController.sizingOptions = []
+        let narrowSize = narrowController.sizeThatFits(in: CGSize(width: 240, height: 300))
+        #expect(narrowSize.width > 0 && narrowSize.width <= 240)
+        #expect(narrowSize.height > shortSize.height)
+        #expect(narrowSize.height <= 300)
+
+        let hudController = NSHostingController(
+            rootView: ToastIconHUDView(systemImage: "checkmark", tint: .green)
+        )
+        hudController.sizingOptions = []
+        let hudSize = hudController.sizeThatFits(in: CGSize(width: 420, height: 400))
+        #expect(hudSize.width == 40)
+        #expect(hudSize.height == 40)
+    }
+}
+
+// MARK: - Test Doubles
+
+private final class FakeToastClock: ToastClock {
+    private struct Waiter {
+        let id: UUID
+        let deadline: ContinuousClock.Instant
+        let continuation: CheckedContinuation<(), any Error>
+    }
+
+    private struct State: Sendable {
+        var now: ContinuousClock.Instant = .now
+        var lastDeadline: ContinuousClock.Instant?
+        var scheduledCount = 0
+        var waiters: [Waiter] = []
+        var scheduledWaiters: [(target: Int, continuation: CheckedContinuation<(), Never>)] = []
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: State())
+
+    var now: ContinuousClock.Instant {
+        lock.withLock { $0.now }
+    }
+
+    var lastDeadline: ContinuousClock.Instant? {
+        lock.withLock { $0.lastDeadline }
+    }
+
+    var activeWaiterCount: Int {
+        lock.withLock { $0.waiters.count }
+    }
+
+    func waitUntilScheduledCount(_ target: Int) async {
+        await withCheckedContinuation { continuation in
+            let alreadyReached = lock.withLock { state -> Bool in
+                if state.scheduledCount >= target {
+                    return true
+                }
+                state.scheduledWaiters.append((target, continuation))
+                return false
+            }
+            if alreadyReached {
+                continuation.resume()
+            }
+        }
+    }
+
+    func sleep(until deadline: ContinuousClock.Instant) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                enum Action {
+                    case resumeImmediately
+                    case suspended
+                }
+                let (action, readyWaiters) = lock.withLock { state -> (Action, [CheckedContinuation<(), Never>]) in
+                    state.lastDeadline = deadline
+                    state.scheduledCount += 1
+                    var ready: [CheckedContinuation<(), Never>] = []
+                    state.scheduledWaiters.removeAll { entry in
+                        if state.scheduledCount >= entry.target {
+                            ready.append(entry.continuation)
+                            return true
+                        }
+                        return false
+                    }
+                    if deadline <= state.now {
+                        return (.resumeImmediately, ready)
+                    }
+                    state.waiters.append(Waiter(id: id, deadline: deadline, continuation: continuation))
+                    return (.suspended, ready)
+                }
+                for readyWaiter in readyWaiters {
+                    readyWaiter.resume()
+                }
+                if case .resumeImmediately = action {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            let cancelled = lock.withLock { state -> CheckedContinuation<(), any Error>? in
+                guard let idx = state.waiters.firstIndex(where: { $0.id == id }) else {
+                    return nil
+                }
+                return state.waiters.remove(at: idx).continuation
+            }
+            cancelled?.resume(throwing: CancellationError())
+        }
+    }
+
+    @MainActor
+    func advance(by duration: Duration) async {
+        let due = lock.withLock { state -> [CheckedContinuation<(), any Error>] in
+            state.now = state.now.advanced(by: duration)
+            var ready: [CheckedContinuation<(), any Error>] = []
+            state.waiters.removeAll { waiter in
+                if waiter.deadline <= state.now {
+                    ready.append(waiter.continuation)
+                    return true
+                }
+                return false
+            }
+            return ready
+        }
+        for continuation in due {
+            continuation.resume()
+        }
+        await Task.yield()
+    }
+}
+
+@MainActor
+private final class MockScreenResolver: ToastScreenResolving {
+    var nextResolvedScreen: ResolvedScreen?
+    var nextReResolvedScreen: ResolvedScreen?
+
+    init() {
+        let descriptor = ScreenDescriptor(
+            id: 1,
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875),
+            localizedName: "Mock"
+        )
+        let screen = ResolvedScreen(
+            screenID: 1,
+            visibleFrame: descriptor.visibleFrame,
+            screenPosition: .top,
+            anchorPoint: nil,
+            explicitDescriptor: nil,
+            resolvedDescriptor: descriptor
+        )
+        self.nextResolvedScreen = screen
+        self.nextReResolvedScreen = screen
+    }
+
+    func resolve(for placement: ToastPlacement) -> ResolvedScreen? {
+        guard let base = nextResolvedScreen else { return nil }
+        switch ScreenResolver.target(from: placement) {
+        case let .screen(position, _):
+            return ResolvedScreen(
+                screenID: base.screenID,
+                visibleFrame: base.visibleFrame,
+                screenPosition: position,
+                anchorPoint: nil,
+                explicitDescriptor: base.explicitDescriptor,
+                resolvedDescriptor: base.resolvedDescriptor
+            )
+        case let .near(point, _):
+            guard point.x.isFinite, point.y.isFinite else { return nil }
+            return ResolvedScreen(
+                screenID: base.screenID,
+                visibleFrame: base.visibleFrame,
+                screenPosition: nil,
+                anchorPoint: point,
+                explicitDescriptor: base.explicitDescriptor,
+                resolvedDescriptor: base.resolvedDescriptor
+            )
+        case .cursor:
+            return ResolvedScreen(
+                screenID: base.screenID,
+                visibleFrame: base.visibleFrame,
+                screenPosition: nil,
+                anchorPoint: CGPoint(x: 500, y: 500),
+                explicitDescriptor: base.explicitDescriptor,
+                resolvedDescriptor: base.resolvedDescriptor
+            )
+        }
+    }
+
+    func reResolve(previous: ResolvedScreen, placement: ToastPlacement) -> ResolvedScreen? {
+        nextReResolvedScreen
+    }
+}
+
+@MainActor
+private final class RecordingPanelPresenter: ToastPresenting {
+    var activeToken: UUID?
+    var isVisible = false
+    var presentCount = 0
+    var repositionCount = 0
+    var invalidateCount = 0
+    var lastFrame: CGRect?
+    var onMeasure: (() -> Void)?
+    private var invalidateContinuations: [CheckedContinuation<(), Never>] = []
+
+    func waitUntilInvalidated() async {
+        if invalidateCount > 0 {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            invalidateContinuations.append(continuation)
+        }
+    }
+
+    func present(
+        _ content: AnyView,
+        token: UUID,
+        screen: ResolvedScreen,
+        maxWidth: CGFloat,
+        layoutProvider: (CGSize, CGRect) -> CGRect,
+        shouldCommit: () -> Bool
+    ) -> Bool {
+        if let onMeasure {
+            self.onMeasure = nil
+            onMeasure()
+        }
+        guard shouldCommit() else {
+            return false
+        }
+        presentCount += 1
+        activeToken = token
+        isVisible = true
+        lastFrame = layoutProvider(CGSize(width: 200, height: 44), screen.visibleFrame)
+        return true
+    }
+
+    func reposition(
+        token: UUID,
+        screen: ResolvedScreen,
+        maxWidth: CGFloat,
+        layoutProvider: (CGSize, CGRect) -> CGRect
+    ) -> Bool {
+        guard token == activeToken, isVisible else { return false }
+        repositionCount += 1
+        lastFrame = layoutProvider(CGSize(width: 200, height: 44), screen.visibleFrame)
+        return true
+    }
+
+    func dismiss(token: UUID?) {
+        if let token, token != activeToken {
+            return
+        }
+        activeToken = nil
+        isVisible = false
+    }
+
+    func invalidate() {
+        invalidateCount += 1
+        activeToken = nil
+        isVisible = false
+        let continuations = invalidateContinuations
+        invalidateContinuations.removeAll()
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+}

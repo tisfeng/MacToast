@@ -17,7 +17,7 @@ struct ToastLifecycleTests {
         #expect(ToastLifecycleState.clampedDuration(.seconds(120)) == .seconds(30))
     }
 
-    @Test("Coalesces identical key on same screen within window and bypasses across screens or distance")
+    @Test("Coalesces identical key on same screen within window and bypasses at or past window boundary")
     func coalescingBehavior() {
         var state = ToastLifecycleState()
         let start = ContinuousClock.now
@@ -27,7 +27,6 @@ struct ToastLifecycleTests {
             coalesceWindow: .milliseconds(400),
             screenID: 1,
             anchorPoint: nil,
-            hasDismissHandler: false,
             now: start,
             onDismiss: nil
         )
@@ -41,7 +40,6 @@ struct ToastLifecycleTests {
             coalesceWindow: .milliseconds(400),
             screenID: 1,
             anchorPoint: nil,
-            hasDismissHandler: false,
             now: start + .milliseconds(200),
             onDismiss: nil
         )
@@ -51,19 +49,47 @@ struct ToastLifecycleTests {
             Issue.record("Expected coalesced handle on same screen within window")
         }
 
+        let atBoundary = state.beginPresentation(
+            coalesceKey: "banner:ok",
+            coalesceWindow: .milliseconds(400),
+            screenID: 1,
+            anchorPoint: nil,
+            now: start + .milliseconds(400),
+            onDismiss: nil
+        )
+        if case let .presented(boundaryHandle, _) = atBoundary {
+            #expect(boundaryHandle != firstHandle)
+        } else {
+            Issue.record("Expected fresh presentation when elapsed == coalesceWindow")
+        }
+
         let crossScreen = state.beginPresentation(
             coalesceKey: "banner:ok",
             coalesceWindow: .milliseconds(400),
             screenID: 2,
             anchorPoint: nil,
-            hasDismissHandler: false,
-            now: start + .milliseconds(250),
+            now: start + .milliseconds(450),
             onDismiss: nil
         )
         if case let .presented(newHandle, _) = crossScreen {
             #expect(newHandle != firstHandle)
         } else {
             Issue.record("Expected new presentation on different screen")
+        }
+
+        let crossPosition = state.beginPresentation(
+            coalesceKey: "banner:ok",
+            coalesceWindow: .milliseconds(400),
+            screenID: 2,
+            screenPosition: .bottomRight,
+            anchorPoint: nil,
+            now: start + .milliseconds(500),
+            onDismiss: nil
+        )
+        if case let .presented(cornerHandle, _) = crossPosition {
+            #expect(cornerHandle != firstHandle)
+        } else {
+            Issue.record("Expected new presentation when placement position differs")
         }
     }
 
@@ -77,7 +103,6 @@ struct ToastLifecycleTests {
             coalesceWindow: .milliseconds(400),
             screenID: 1,
             anchorPoint: CGPoint(x: 100, y: 100),
-            hasDismissHandler: false,
             now: start,
             onDismiss: nil
         )
@@ -87,7 +112,6 @@ struct ToastLifecycleTests {
             coalesceWindow: .milliseconds(400),
             screenID: 1,
             anchorPoint: CGPoint(x: 102, y: 102),
-            hasDismissHandler: false,
             now: start + .milliseconds(100),
             onDismiss: nil
         )
@@ -101,7 +125,6 @@ struct ToastLifecycleTests {
             coalesceWindow: .milliseconds(400),
             screenID: 1,
             anchorPoint: CGPoint(x: 120, y: 100),
-            hasDismissHandler: false,
             now: start + .milliseconds(150),
             onDismiss: nil
         )
@@ -111,47 +134,48 @@ struct ToastLifecycleTests {
         }
     }
 
-    @Test("Handles replacement and explicit dismiss once per presentation")
+    @Test("Handles replacement, timer generation mismatch, dismissAll, and explicit dismiss once")
     @MainActor
-    func dismissCallbacks() {
+    func dismissCallbacksAndTimerGeneration() {
         var state = ToastLifecycleState()
         let start = ContinuousClock.now
         var reasons: [ToastDismissReason] = []
 
-        let first = state.beginPresentation(
+        let first = state.commitPresentation(
             coalesceKey: "k",
-            coalesceWindow: .milliseconds(400),
             screenID: 1,
             anchorPoint: nil,
-            hasDismissHandler: true,
             now: start,
             onDismiss: { reasons.append($0) }
         )
-        guard case let .presented(firstHandle, _) = first else {
-            Issue.record("Expected first presentation")
-            return
-        }
 
-        let second = state.beginPresentation(
+        let second = state.commitPresentation(
             coalesceKey: "k",
-            coalesceWindow: .milliseconds(400),
             screenID: 1,
             anchorPoint: nil,
-            hasDismissHandler: true,
             now: start + .milliseconds(50),
             onDismiss: { reasons.append($0) }
         )
-        guard case let .presented(secondHandle, replacedHandler) = second else {
-            Issue.record("Expected replacement when onDismiss is provided")
-            return
-        }
-        replacedHandler?(.replaced)
+        second.replacedOnDismiss?(.replaced)
         #expect(reasons == [.replaced])
-        #expect(state.dismiss(handle: firstHandle) == nil)
+        #expect(state.dismiss(handle: first.handle) == nil)
+        #expect(state.finishTimeout(handle: second.handle, timerGeneration: first.timerGeneration) == nil)
 
-        let dismissedPresentation = state.dismiss(handle: secondHandle)
+        let dismissedPresentation = state.dismiss(handle: second.handle)
         dismissedPresentation?.onDismiss?(.dismissed)
         #expect(reasons == [.replaced, .dismissed])
-        #expect(state.finishTimeout(handle: secondHandle) == nil)
+        #expect(state.finishTimeout(handle: second.handle, timerGeneration: second.timerGeneration) == nil)
+
+        _ = state.commitPresentation(
+            coalesceKey: nil,
+            screenID: 1,
+            anchorPoint: nil,
+            now: start + .milliseconds(100),
+            onDismiss: { reasons.append($0) }
+        )
+        let cleared = state.dismissAll()
+        cleared?.onDismiss?(.dismissed)
+        #expect(reasons == [.replaced, .dismissed, .dismissed])
+        #expect(state.dismissAll() == nil)
     }
 }
