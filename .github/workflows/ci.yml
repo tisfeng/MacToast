@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Build MacToast
+        run: swift build
+
+      - name: Run MacToast tests
+        run: swift test
+
+      - name: Build Demo App
+        run: swift build --package-path Examples/MacToastDemo
