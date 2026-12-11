@@ -10,13 +10,17 @@ import SwiftUI
 @MainActor
 final class ToastPanelController: ToastPresenting {
     private let panel: ToastPanel
+    private let containerView: NSView
     private var activeToken: UUID?
     private var activeScreenID: UInt32?
     private var activeHostingController: NSHostingController<AnyView>?
     private var animationGeneration: UInt64 = 0
 
     init() {
-        self.panel = ToastPanel()
+        let container = NSView(frame: .zero)
+        container.autoresizingMask = [.width, .height]
+        self.containerView = container
+        self.panel = ToastPanel(contentView: container)
     }
 
     func present(
@@ -51,28 +55,29 @@ final class ToastPanelController: ToastPresenting {
 
         activeToken = token
         activeScreenID = screen.screenID
-        activeHostingController = hostingController
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reduceMotion {
-            panel.contentViewController = hostingController
-            panel.setFrame(targetFrame, display: true)
+            panel.setFrame(targetFrame, display: false)
+            mountHostingController(hostingController)
             panel.alphaValue = 1
             panel.orderFrontRegardless()
+            panel.displayIfNeeded()
             panel.invalidateShadow()
             return true
         }
 
         if wasVisibleOnSameScreen {
-            // Keep panel visible on in-place replacement (including recovering from an in-flight fade-out).
-            panel.contentViewController = hostingController
+            // Apply target frame before mounting so SwiftUI never observes intermediate animated sizes.
+            panel.setFrame(targetFrame, display: false)
+            mountHostingController(hostingController)
             panel.orderFrontRegardless()
+            panel.invalidateShadow()
 
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.14
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().alphaValue = 1
-                panel.animator().setFrame(targetFrame, display: true)
             } completionHandler: { [weak self] in
                 Task { @MainActor in
                     guard let self, self.animationGeneration == expectedGeneration else { return }
@@ -98,8 +103,8 @@ final class ToastPanelController: ToastPresenting {
             height: targetFrame.height
         )
         panel.alphaValue = 0
-        panel.contentViewController = hostingController
         panel.setFrame(startFrame, display: false)
+        mountHostingController(hostingController)
         panel.orderFrontRegardless()
 
         NSAnimationContext.runAnimationGroup { context in
@@ -136,6 +141,7 @@ final class ToastPanelController: ToastPresenting {
 
         activeScreenID = screen.screenID
         panel.setFrame(targetFrame, display: true)
+        hostingController.view.frame = containerView.bounds
         panel.invalidateShadow()
         return true
     }
@@ -147,8 +153,7 @@ final class ToastPanelController: ToastPresenting {
         guard panel.isVisible else {
             activeToken = nil
             activeScreenID = nil
-            activeHostingController = nil
-            panel.contentViewController = nil
+            clearMountedContent()
             return
         }
 
@@ -177,9 +182,26 @@ final class ToastPanelController: ToastPresenting {
         animationGeneration &+= 1
         activeToken = nil
         activeScreenID = nil
-        activeHostingController = nil
         panel.orderOut(nil)
-        panel.contentViewController = nil
+        clearMountedContent()
+    }
+
+    private func mountHostingController(_ hostingController: NSHostingController<AnyView>) {
+        clearMountedContent()
+
+        // Host SwiftUI inside a plain container subview instead of panel.contentViewController
+        // so NSHostingView never writes back window content extrema or animated window frames.
+        let hostedView = hostingController.view
+        hostedView.translatesAutoresizingMaskIntoConstraints = true
+        hostedView.autoresizingMask = [.width, .height]
+        hostedView.frame = containerView.bounds
+        containerView.addSubview(hostedView)
+        activeHostingController = hostingController
+    }
+
+    private func clearMountedContent() {
+        activeHostingController?.view.removeFromSuperview()
+        activeHostingController = nil
     }
 
     private func measurePanelSize(
@@ -203,20 +225,20 @@ final class ToastPanelController: ToastPresenting {
         }
         activeToken = nil
         activeScreenID = nil
-        activeHostingController = nil
         panel.orderOut(nil)
-        panel.contentViewController = nil
+        clearMountedContent()
     }
 }
 
 private final class ToastPanel: NSPanel {
-    init() {
+    init(contentView: NSView) {
         super.init(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        self.contentView = contentView
         isFloatingPanel = true
         level = .floating
         backgroundColor = .clear

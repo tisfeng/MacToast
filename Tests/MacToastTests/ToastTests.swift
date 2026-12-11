@@ -290,6 +290,106 @@ struct ToastTests {
         #expect(hudSize.width == 40)
         #expect(hudSize.height == 40)
     }
+
+    @Test("Handles rapid size-changing replacements on real ToastPanelController without constraint loops")
+    func realPanelControllerRapidReplacements() {
+        _ = NSApplication.shared
+        let controller = ToastPanelController()
+        let descriptor = ScreenDescriptor(
+            id: 1,
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875),
+            localizedName: "Main"
+        )
+        let topRightScreen = ResolvedScreen(
+            screenID: 1,
+            visibleFrame: descriptor.visibleFrame,
+            screenPosition: .topRight,
+            anchorPoint: nil,
+            explicitDescriptor: nil,
+            resolvedDescriptor: descriptor
+        )
+        let cursorScreen = ResolvedScreen(
+            screenID: 1,
+            visibleFrame: descriptor.visibleFrame,
+            screenPosition: nil,
+            anchorPoint: CGPoint(x: 1380, y: 871),
+            explicitDescriptor: nil,
+            resolvedDescriptor: descriptor
+        )
+
+        func presentAndDrain(_ view: AnyView, token: UUID, screen: ResolvedScreen) -> Bool {
+            let ok = controller.present(
+                view,
+                token: token,
+                screen: screen,
+                maxWidth: 420,
+                layoutProvider: { size, visibleFrame in
+                    if let anchor = screen.anchorPoint {
+                        ToastLayoutCalculator.nearFrame(
+                            panelSize: size,
+                            anchorPoint: anchor,
+                            visibleFrame: visibleFrame
+                        )
+                    } else {
+                        ToastLayoutCalculator.frame(
+                            for: screen.screenPosition ?? .top,
+                            panelSize: size,
+                            visibleFrame: visibleFrame
+                        )
+                    }
+                },
+                shouldCommit: { true }
+            )
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            return ok
+        }
+
+        let token1 = UUID()
+        #expect(
+            presentAndDrain(
+                AnyView(ToastIconHUDView(systemImage: "checkmark", tint: .green)),
+                token: token1,
+                screen: cursorScreen
+            )
+        )
+
+        let token2 = UUID()
+        #expect(
+            presentAndDrain(
+                AnyView(ToastBannerView(
+                    message: "OCR result is empty.\nPlease manually select a language and try again.",
+                    kind: .warning
+                )),
+                token: token2,
+                screen: topRightScreen
+            )
+        )
+
+        let token3 = UUID()
+        #expect(
+            presentAndDrain(
+                AnyView(ToastBannerView(message: "Top Right", kind: .info)),
+                token: token3,
+                screen: topRightScreen
+            )
+        )
+
+        controller.dismiss(token: token3)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+
+        let token4 = UUID()
+        #expect(
+            presentAndDrain(
+                AnyView(ToastBannerView(message: "Saved to clipboard", kind: .success)),
+                token: token4,
+                screen: topRightScreen
+            )
+        )
+
+        controller.invalidate()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+    }
 }
 
 // MARK: - Test Doubles
