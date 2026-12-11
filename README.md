@@ -25,7 +25,7 @@ Add `MacToast` via Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/tisfeng/MacToast.git", from: "0.2.0"),
+    .package(url: "https://github.com/tisfeng/MacToast.git", from: "0.3.0"),
 ]
 ```
 
