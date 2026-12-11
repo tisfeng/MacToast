@@ -31,4 +31,3 @@ MacToast 是一款面向 macOS 13+ 的轻量级、零依赖 SwiftUI + 非激活 
 - 构建、测试、工程文件与界面验证：[`build-and-test.md`](docs/agents/build-and-test.md)
 - 代码质量、Swift 6、平台边界与公开 API：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
 - 重要任务 history 记录：[`histories/README.md`](docs/histories/README.md)
-- 公共使用与迁移文档：[`README.md`](README.md)、[`README.zh-CN.md`](README.zh-CN.md)、[`MacToast.md`](Sources/MacToast/MacToast.docc/MacToast.md)

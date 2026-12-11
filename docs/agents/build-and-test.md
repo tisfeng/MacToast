@@ -6,6 +6,7 @@
 
 - [`Package.swift`](../../Package.swift) 是 `MacToast` 库目标与 `MacToastTests` 测试目标的唯一数据源，增删或移动 `Sources/MacToast/`、`Tests/MacToastTests/` 下的文件由 SwiftPM 自动管理。
 - [`MacToast.xcodeproj`](../../MacToast.xcodeproj/project.pbxproj) 仅维护原生 macOS 应用 `MacToastDemo`，通过本地包引用消费根目录 `MacToast`；只有增删或移动 `Examples/MacToastDemo/` 源码时才需同步 `project.pbxproj`。
+- `MacToastDemo` 保持默认本地 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），禁止向 `project.pbxproj` 提交个人 `DEVELOPMENT_TEAM`。
 
 ## 交付验证与门禁
 
@@ -33,10 +34,10 @@ xcodebuild -project MacToast.xcodeproj -scheme MacToastDemo \
 
 ## 测试约定
 
-- **测试框架与定位**：沿用 Swift Testing（`@Suite`、`@Test`、`@testable import MacToast`），按模块聚焦测试文件。核心回归优先覆盖屏幕解析、9 宫格及边界布局钳制、生命周期与重入防护、`ContinuousClock` 截止时间、`deinit` 清理及视图尺寸测量。
+- **测试框架与定位**：沿用 Swift Testing（`@Suite`、`@Test`、`@testable import MacToast`），按行为或模块组织测试。核心回归优先覆盖屏幕解析、9 宫格及边界布局钳制、生命周期与重入防护、`ContinuousClock` 截止时间、`deinit` 清理及视图尺寸测量。
 - **测试服从生产设计**：不为了保留旧测试而在生产代码中维持冗余抽象；避免仅测常量或琐碎 getter 的凑数测试。
 - **内部注入边界**：允许复用 [`Toast.swift`](../../Sources/MacToast/Toast.swift) 既有的实例级内部注入（`ToastClock`、`ToastScreenResolving`、`ToastPresenting`、`NotificationCenter`），测试替身留在 `MacToastTests` 内；新增注入须对应明确的系统边界和真实回归，保持 `internal` 可见性。严禁新增测试专用公开 API、全局开关、运行时方法替换或私有反射。
-- **临时测试清理**：确需临时测试核对局部边界时，验证结束即彻底删除，交付前确认源码与测试目录零残留。
+- **临时测试清理**：确需临时测试核对局部边界时，无论通过、失败还是中止，验证结束即彻底删除，交付前确认源码与测试目录零残留。
 
 <a id="界面验证与截图"></a>
 
