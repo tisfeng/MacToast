@@ -4,6 +4,8 @@
 
 面向 macOS 13+ 的轻量级零依赖 SwiftUI + 非激活 `NSPanel` 悬浮提示（Toast / HUD）组件库。
 
+![MacToast Demo](docs/assets/demo.gif)
+
 ## 特性
 
 - **非激活悬浮面板**：采用 `.borderless` + `.nonactivatingPanel`、`canBecomeKey = false`、`canBecomeMain = false`、`ignoresMouseEvents = true` 与 `orderFrontRegardless()`，前台应用不会丢失焦点，鼠标点击直接穿透。

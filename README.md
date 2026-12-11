@@ -4,6 +4,8 @@ English | [简体中文](README.zh-CN.md)
 
 A lightweight, zero-dependency SwiftUI + non-activating `NSPanel` floating toast and HUD library for macOS 13+.
 
+![MacToast Demo](docs/assets/demo.gif)
+
 ## Features
 
 - **Non-activating floating panel**: Uses `.borderless` + `.nonactivatingPanel`, `canBecomeKey = false`, `canBecomeMain = false`, `ignoresMouseEvents = true`, and `orderFrontRegardless()` so foreground apps never lose focus and clicks pass straight through.
