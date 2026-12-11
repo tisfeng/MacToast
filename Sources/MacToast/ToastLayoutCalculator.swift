@@ -19,8 +19,12 @@ enum ToastLayoutCalculator {
             && rect.size.height > 0
     }
 
-    /// Returns a safe positive `maxWidth` value, falling back to `defaultMaxWidth` for invalid input.
-    static func normalizedMaxWidth(_ maxWidth: CGFloat) -> CGFloat {
+    /// Returns `nil` when no fixed cap is requested, or a safe positive `maxWidth` value,
+    /// falling back to `defaultMaxWidth` for invalid finite/non-finite input.
+    static func normalizedMaxWidth(_ maxWidth: CGFloat?) -> CGFloat? {
+        guard let maxWidth else {
+            return nil
+        }
         guard maxWidth.isFinite, maxWidth > 0 else {
             return defaultMaxWidth
         }
@@ -31,19 +35,20 @@ enum ToastLayoutCalculator {
     static func maxContentWidth(
         for visibleFrame: CGRect,
         horizontalMargin: CGFloat = 24,
-        maxWidth: CGFloat = defaultMaxWidth
+        maxWidth: CGFloat? = defaultMaxWidth
     ) -> CGFloat {
         let cappedMaxWidth = normalizedMaxWidth(maxWidth)
         guard isValidVisibleFrame(visibleFrame) else {
-            return cappedMaxWidth
+            return cappedMaxWidth ?? defaultMaxWidth
         }
 
         let safeMargin = (horizontalMargin.isFinite && horizontalMargin >= 0) ? horizontalMargin : 0
         let availableWidth = visibleFrame.width - safeMargin * 2
-        if availableWidth > 0 {
-            return min(cappedMaxWidth, availableWidth)
+        let screenBound = availableWidth > 0 ? availableWidth : visibleFrame.width
+        if let cappedMaxWidth {
+            return min(cappedMaxWidth, screenBound)
         }
-        return min(cappedMaxWidth, visibleFrame.width)
+        return screenBound
     }
 
     /// Calculates the maximum content bounding size inside `visibleFrame`.
@@ -52,7 +57,7 @@ enum ToastLayoutCalculator {
         for visibleFrame: CGRect,
         horizontalMargin: CGFloat = 24,
         verticalMargin: CGFloat = 16,
-        maxWidth: CGFloat = defaultMaxWidth
+        maxWidth: CGFloat? = defaultMaxWidth
     ) -> CGSize? {
         guard isValidVisibleFrame(visibleFrame) else {
             return nil

@@ -46,8 +46,25 @@ private enum DemoPlacement: String, CaseIterable, Identifiable {
     }
 }
 
+private enum DemoWidthMode: String, CaseIterable, Identifiable {
+    case standard = "420pt"
+    case narrow = "240pt"
+    case unlimited = "Auto"
+
+    var id: String { rawValue }
+
+    var maxWidth: CGFloat? {
+        switch self {
+        case .standard: 420
+        case .narrow: 240
+        case .unlimited: nil
+        }
+    }
+}
+
 private struct DemoContentView: View {
     @State private var selectedPlacement: DemoPlacement = .top
+    @State private var widthMode: DemoWidthMode = .standard
     @State private var note = "Type here while a delayed toast triggers to verify non-activating focus..."
     @State private var remainingSeconds: Int?
     @State private var delayedTask: Task<(), Never>?
@@ -144,11 +161,33 @@ private struct DemoContentView: View {
         }
     }
 
+    private var bannerOptions: ToastOptions {
+        ToastOptions(
+            placement: selectedPlacement.placement,
+            maxWidth: widthMode.maxWidth
+        )
+    }
+
     private var actionsCard: some View {
         DemoCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Banners")
-                    .font(.headline)
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Banners")
+                        .font(.headline)
+
+                    Spacer(minLength: 8)
+
+                    Picker("Max Width", selection: $widthMode) {
+                        ForEach(DemoWidthMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .frame(width: 170)
+                    .help("Banner maxWidth: 420pt default, 240pt narrow wrap, or Auto (nil)")
+                }
 
                 LazyVGrid(
                     columns: [
@@ -163,7 +202,7 @@ private struct DemoContentView: View {
                         symbol: "info.circle.fill",
                         tint: .blue
                     ) {
-                        Toast.show("Auto Select Text: ON", kind: .info, at: selectedPlacement.placement)
+                        Toast.show("Auto Select Text: ON", kind: .info, options: bannerOptions)
                     }
 
                     BannerStyleButton(
@@ -172,7 +211,7 @@ private struct DemoContentView: View {
                         symbol: "checkmark.circle.fill",
                         tint: .green
                     ) {
-                        Toast.show("Saved to clipboard", kind: .success, at: selectedPlacement.placement)
+                        Toast.show("Saved to clipboard", kind: .success, options: bannerOptions)
                     }
 
                     BannerStyleButton(
@@ -184,7 +223,7 @@ private struct DemoContentView: View {
                         Toast.show(
                             "OCR result is empty.\nPlease manually select a language and try again.",
                             kind: .warning,
-                            at: selectedPlacement.placement
+                            options: bannerOptions
                         )
                     }
 
@@ -194,7 +233,7 @@ private struct DemoContentView: View {
                         symbol: "xmark.circle.fill",
                         tint: .red
                     ) {
-                        Toast.show("Network request timed out.", kind: .error, at: selectedPlacement.placement)
+                        Toast.show("Network request timed out.", kind: .error, options: bannerOptions)
                     }
                 }
 

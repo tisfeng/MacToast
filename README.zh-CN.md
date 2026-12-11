@@ -58,8 +58,16 @@ Toast.show(
         placement: .topRight(screen: targetScreen),
         duration: .seconds(4),
         coalesceKey: "ocr.empty",
-        maxWidth: 360
+        maxWidth: 360,
+        lineLimit: 4
     )
+)
+
+// 不限制固定宽度（按内容宽度自适应，仅受屏幕边界兜底）+ 严格单行省略：
+Toast.show(
+    "这是一条不限制固定宽度、按内容单行自适应展开的状态提示",
+    kind: .info,
+    options: ToastOptions(maxWidth: nil, lineLimit: 1)
 )
 
 Toast.show(
@@ -103,6 +111,7 @@ final class FeatureController {
 
 ### 运行时行为说明
 
+- **宽度与行数控制**：`ToastOptions.maxWidth` 默认 `420pt`（受目标屏幕 `visibleFrame` 与边距兜底）；传 `nil` 可取消固定宽度上限，在屏幕可用宽度预算内按内容自然展开。`ToastOptions.lineLimit`（及 `ToastBannerView(lineLimit:)`）默认 `8` 行；传 `1` 表示严格单行尾部省略，传 `nil` 表示取消行数上限（仍受面板最大高度预算约束）。
 - **时长限幅**：实际展示时长自动限制在 `[0.5s, 30s]` 范围内。`duration` 为 `nil` 时，字符串 `Toast.show` 对 `.info`/`.success` 默认 `2s`、对 `.warning`/`.error` 默认 `4s`；自定义视图 `Toast.show` 默认 `2s`。
 - **去重合并（`coalesceKey`）**：在首次展示后的 `coalesceWindow` 时间窗内，相同 `coalesceKey`、同一屏幕与相同定位区域（锚点定位还需距离 `<= 4pt`）的重复调用会保留原有视图与句柄，仅顺延自动关闭截止时间。若当前或新展示任一方传入了 `onDismiss` 回调，则跳过合并。
 - **无效输入处理**：空字符串/纯空白字符串、包含非有限数值的锚点坐标或无法解析有效屏幕时，会同步触发 `onDismiss?(.dismissed)` 并返回未绑定的 `ToastHandle`，且不会打断当前已展示的 Toast。

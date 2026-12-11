@@ -7,12 +7,20 @@ import SwiftUI
 
 /// Compact translucent banner view used for transient toast messages.
 public struct ToastBannerView: View {
+    public nonisolated static let defaultLineLimit = 8
+
     private let message: String
     private let kind: ToastKind
+    private let lineLimit: Int?
 
-    public init(message: String, kind: ToastKind) {
+    public init(
+        message: String,
+        kind: ToastKind,
+        lineLimit: Int? = ToastBannerView.defaultLineLimit
+    ) {
         self.message = message
         self.kind = kind
+        self.lineLimit = lineLimit.map { max(1, $0) }
     }
 
     public var body: some View {
@@ -25,8 +33,7 @@ public struct ToastBannerView: View {
                 .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
-                .lineLimit(8)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(lineLimit)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

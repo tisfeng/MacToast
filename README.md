@@ -58,8 +58,16 @@ Toast.show(
         placement: .topRight(screen: targetScreen),
         duration: .seconds(4),
         coalesceKey: "ocr.empty",
-        maxWidth: 360
+        maxWidth: 360,
+        lineLimit: 4
     )
+)
+
+// Unlimited width (clamped only to screen visible frame) with strict single-line truncation:
+Toast.show(
+    "Long single-line status message that expands naturally across the screen",
+    kind: .info,
+    options: ToastOptions(maxWidth: nil, lineLimit: 1)
 )
 
 Toast.show(
@@ -103,6 +111,7 @@ final class FeatureController {
 
 ### Runtime Behavior
 
+- **Width & line control**: `ToastOptions.maxWidth` defaults to `420pt` (clamped to the screen's `visibleFrame`); pass `nil` to disable the fixed cap so banners expand naturally up to the available screen width. `ToastOptions.lineLimit` (and `ToastBannerView(lineLimit:)`) defaults to `8`; pass `1` for strict single-line tail truncation or `nil` for height-bounded unlimited lines.
 - **Duration clamping**: Effective durations are clamped to `[0.5s, 30s]`. When `duration` is `nil`, string-based `Toast.show` uses `2s` for `.info`/`.success` and `4s` for `.warning`/`.error`, while custom view `Toast.show` defaults to `2s`.
 - **Coalescing (`coalesceKey`)**: Repeated calls with the same `coalesceKey` on the same screen and placement region (and within `4pt` for anchored placements) within `coalesceWindow` from the initial presentation extend the active deadline while keeping the existing view and handle. Providing `onDismiss` on either the active or incoming toast bypasses coalescing.
 - **Invalid inputs**: Empty/whitespace-only strings, non-finite anchor coordinates, or unresolvable screens synchronously invoke `onDismiss?(.dismissed)` and return an unbound `ToastHandle` without disturbing an active toast.

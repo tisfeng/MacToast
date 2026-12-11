@@ -9,10 +9,11 @@ import Testing
 
 @Suite("Toast Layout Calculator")
 struct ToastLayoutCalculatorTests {
-    @Test("Caps banner max width on normal screens, shrinks on narrow screens, and sanitizes invalid maxWidth")
+    @Test("Caps banner max width on normal screens, supports nil for screen-available width, and sanitizes invalid maxWidth")
     func maxContentWidthBounds() {
         let standardFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
         #expect(ToastLayoutCalculator.maxContentWidth(for: standardFrame) == 420)
+        #expect(ToastLayoutCalculator.maxContentWidth(for: standardFrame, maxWidth: nil) == 1392)
         #expect(ToastLayoutCalculator.maxContentWidth(for: standardFrame, maxWidth: .nan) == 420)
         #expect(ToastLayoutCalculator.maxContentWidth(for: standardFrame, maxWidth: .infinity) == 420)
         #expect(ToastLayoutCalculator.maxContentWidth(for: standardFrame, maxWidth: -50) == 420)
@@ -21,12 +22,16 @@ struct ToastLayoutCalculatorTests {
 
         let narrowFrame = CGRect(x: 0, y: 0, width: 320, height: 480)
         #expect(ToastLayoutCalculator.maxContentWidth(for: narrowFrame) == 272)
+        #expect(ToastLayoutCalculator.maxContentWidth(for: narrowFrame, maxWidth: nil) == 272)
 
         let tinyFrame = CGRect(x: 0, y: 0, width: 120, height: 200)
         #expect(ToastLayoutCalculator.maxContentWidth(for: tinyFrame) == 72)
 
         let ultraNarrowFrame = CGRect(x: 0, y: 0, width: 30, height: 200)
         #expect(ToastLayoutCalculator.maxContentWidth(for: ultraNarrowFrame) == 30)
+        #expect(ToastLayoutCalculator.maxContentWidth(for: ultraNarrowFrame, maxWidth: nil) == 30)
+
+        #expect(ToastLayoutCalculator.maxContentWidth(for: .zero, maxWidth: nil) == 420)
     }
 
     @Test("Caps maxContentSize safely on short and degenerate visible frames")

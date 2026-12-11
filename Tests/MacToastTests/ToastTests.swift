@@ -45,6 +45,7 @@ struct ToastTests {
         #expect(presenter.isVisible)
         #expect(presenter.activeToken == cHandle?.id)
 
+        await clock.waitUntilScheduledCount(3)
         await clock.advance(by: .seconds(2))
         await Task.yield()
 
@@ -260,6 +261,14 @@ struct ToastTests {
 
         _ = toast.show("Center", at: .center)
         #expect(presenter.lastFrame == CGRect(x: 620, y: 415.5, width: 200, height: 44))
+        #expect(presenter.lastMaxWidth == 420)
+
+        _ = toast.show(
+            "Single-line auto width banner",
+            kind: .info,
+            options: ToastOptions(placement: .top, maxWidth: nil, lineLimit: 1)
+        )
+        #expect(presenter.lastMaxWidth == nil)
     }
 
     @Test("Measures ToastBannerView and ToastIconHUDView cleanly across short, long Chinese, and narrow bounds")
@@ -281,6 +290,32 @@ struct ToastTests {
         #expect(narrowSize.width > 0 && narrowSize.width <= 240)
         #expect(narrowSize.height > shortSize.height)
         #expect(narrowSize.height <= 300)
+
+        let singleLineController = NSHostingController(
+            rootView: ToastBannerView(message: longChinese, kind: .info, lineLimit: 1)
+        )
+        singleLineController.sizingOptions = []
+        let singleLineSize = singleLineController.sizeThatFits(in: CGSize(width: 240, height: 300))
+        #expect(singleLineSize.width <= 240)
+        #expect(singleLineSize.height == shortSize.height)
+
+        let clampedLineLimitController = NSHostingController(
+            rootView: ToastBannerView(message: longChinese, kind: .info, lineLimit: 0)
+        )
+        clampedLineLimitController.sizingOptions = []
+        let clampedLineLimitSize = clampedLineLimitController.sizeThatFits(in: CGSize(width: 240, height: 300))
+        #expect(clampedLineLimitSize.height == shortSize.height)
+
+        let shortHeightController = NSHostingController(
+            rootView: ToastBannerView(
+                message: String(repeating: "Line of text\n", count: 10),
+                kind: .warning,
+                lineLimit: nil
+            )
+        )
+        shortHeightController.sizingOptions = []
+        let shortHeightSize = shortHeightController.sizeThatFits(in: CGSize(width: 240, height: 60))
+        #expect(shortHeightSize.height <= 60)
 
         let hudController = NSHostingController(
             rootView: ToastIconHUDView(systemImage: "checkmark", tint: .green)
@@ -389,6 +424,72 @@ struct ToastTests {
 
         controller.invalidate()
         RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+    }
+
+    @Test("Cancels in-flight entry frame animation when replaced so the new toast keeps its measured size")
+    func rapidReplacementCancelsInFlightEntryFrameAnimation() async {
+        _ = NSApplication.shared
+        let controller = ToastPanelController(isReduceMotionEnabled: { false })
+        let descriptor = ScreenDescriptor(
+            id: 1,
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875),
+            localizedName: "Main"
+        )
+        let topScreen = ResolvedScreen(
+            screenID: 1,
+            visibleFrame: descriptor.visibleFrame,
+            screenPosition: .top,
+            anchorPoint: nil,
+            explicitDescriptor: nil,
+            resolvedDescriptor: descriptor
+        )
+
+        let layout: (CGSize, CGRect) -> CGRect = { size, visibleFrame in
+            ToastLayoutCalculator.frame(for: .top, panelSize: size, visibleFrame: visibleFrame)
+        }
+
+        // First toast starts the 0.18s entry frame animation with a narrow width ("Saved to clipboard").
+        #expect(
+            controller.present(
+                AnyView(ToastBannerView(message: "Saved to clipboard", kind: .success)),
+                token: UUID(),
+                screen: topScreen,
+                maxWidth: 420,
+                layoutProvider: layout,
+                shouldCommit: { true }
+            )
+        )
+        try? await Task.sleep(for: .milliseconds(40))
+
+        // Replace mid-animation with a wider 2-line warning toast and verify the old animation never overwrites it.
+        var expectedWarningFrame: CGRect = .zero
+        #expect(
+            controller.present(
+                AnyView(ToastBannerView(
+                    message: "OCR result is empty.\nPlease manually select a language and try again.",
+                    kind: .warning
+                )),
+                token: UUID(),
+                screen: topScreen,
+                maxWidth: 420,
+                layoutProvider: { size, visibleFrame in
+                    let frame = ToastLayoutCalculator.frame(for: .top, panelSize: size, visibleFrame: visibleFrame)
+                    expectedWarningFrame = frame
+                    return frame
+                },
+                shouldCommit: { true }
+            )
+        )
+
+        // Wait past the original 0.18s entry animation duration.
+        try? await Task.sleep(for: .milliseconds(250))
+        #expect(controller.panelFrame.size == expectedWarningFrame.size)
+        #expect(abs(controller.panelFrame.origin.x - expectedWarningFrame.origin.x) <= 1)
+        #expect(abs(controller.panelFrame.origin.y - expectedWarningFrame.origin.y) <= 1)
+
+        controller.invalidate()
+        try? await Task.sleep(for: .milliseconds(30))
     }
 }
 
@@ -573,6 +674,7 @@ private final class RecordingPanelPresenter: ToastPresenting {
     var repositionCount = 0
     var invalidateCount = 0
     var lastFrame: CGRect?
+    var lastMaxWidth: CGFloat?
     var onMeasure: (() -> Void)?
     private var invalidateContinuations: [CheckedContinuation<(), Never>] = []
 
@@ -589,7 +691,7 @@ private final class RecordingPanelPresenter: ToastPresenting {
         _ content: AnyView,
         token: UUID,
         screen: ResolvedScreen,
-        maxWidth: CGFloat,
+        maxWidth: CGFloat?,
         layoutProvider: (CGSize, CGRect) -> CGRect,
         shouldCommit: () -> Bool
     ) -> Bool {
@@ -603,6 +705,7 @@ private final class RecordingPanelPresenter: ToastPresenting {
         presentCount += 1
         activeToken = token
         isVisible = true
+        lastMaxWidth = maxWidth
         lastFrame = layoutProvider(CGSize(width: 200, height: 44), screen.visibleFrame)
         return true
     }
@@ -610,11 +713,12 @@ private final class RecordingPanelPresenter: ToastPresenting {
     func reposition(
         token: UUID,
         screen: ResolvedScreen,
-        maxWidth: CGFloat,
+        maxWidth: CGFloat?,
         layoutProvider: (CGSize, CGRect) -> CGRect
     ) -> Bool {
         guard token == activeToken, isVisible else { return false }
         repositionCount += 1
+        lastMaxWidth = maxWidth
         lastFrame = layoutProvider(CGSize(width: 200, height: 44), screen.visibleFrame)
         return true
     }

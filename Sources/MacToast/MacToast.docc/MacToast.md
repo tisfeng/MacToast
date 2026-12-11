@@ -11,6 +11,7 @@ A lightweight, zero-dependency SwiftUI and non-activating `NSPanel` floating toa
 - Use ``ToastPlacement`` screen positions (`.topLeft`, `.top`, `.topRight`, `.left`, `.center`, `.right`, `.bottomLeft`, `.bottom`, `.bottomRight`) directly via `Toast.show(..., at: .topRight)` or `ToastOptions(placement:)`.
 - All `CGPoint` anchors passed to ``ToastPlacement/near(point:screen:)`` must use **AppKit global screen coordinates** (bottom-left origin of the primary display, matching `NSEvent.mouseLocation` and `NSScreen.frame`) with finite values.
 - Panels are constrained within the resolved screen's `visibleFrame`, automatically clearing the menu bar, Dock, and hardware notch, and adapting if display parameters change while visible.
+- Configure ``ToastOptions/maxWidth`` (default `420`, or `nil` to expand up to the screen's available width) and ``ToastOptions/lineLimit`` (default `8`, `1` for single-line truncation, or `nil` for height-bounded wrapping) to control banner sizing.
 
 ### Concurrency, Lifetime & Objective-C Interop
 

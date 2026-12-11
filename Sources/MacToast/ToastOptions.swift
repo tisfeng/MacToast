@@ -154,20 +154,30 @@ public struct ToastOptions {
 
     /// Maximum content width in points before clamping to the target screen's visible frame.
     ///
-    /// Non-finite or non-positive values fall back to `420`.
-    public var maxWidth: CGFloat
+    /// Pass `nil` to disable the fixed width cap so content expands naturally up to the screen's
+    /// available width. Non-finite or non-positive finite values fall back to `420`.
+    public var maxWidth: CGFloat?
+
+    /// Maximum number of lines for built-in string banners (`ToastBannerView`).
+    ///
+    /// Defaults to `8`. Pass `1` for a strict single-line banner with tail truncation, or `nil`
+    /// for unlimited lines bounded only by the screen's available height. Non-positive values are
+    /// clamped to `1`. Ignored for custom SwiftUI content views.
+    public var lineLimit: Int?
 
     public init(
         placement: ToastPlacement = .top,
         duration: Duration? = nil,
         coalesceKey: String? = nil,
         coalesceWindow: Duration = .milliseconds(400),
-        maxWidth: CGFloat = 420
+        maxWidth: CGFloat? = 420,
+        lineLimit: Int? = ToastBannerView.defaultLineLimit
     ) {
         self.placement = placement
         self.duration = duration
         self.coalesceKey = coalesceKey
         self.coalesceWindow = coalesceWindow
         self.maxWidth = maxWidth
+        self.lineLimit = lineLimit
     }
 }

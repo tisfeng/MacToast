@@ -50,7 +50,7 @@ protocol ToastPresenting: AnyObject, Sendable {
         _ content: AnyView,
         token: UUID,
         screen: ResolvedScreen,
-        maxWidth: CGFloat,
+        maxWidth: CGFloat?,
         layoutProvider: (CGSize, CGRect) -> CGRect,
         shouldCommit: () -> Bool
     ) -> Bool
@@ -58,7 +58,7 @@ protocol ToastPresenting: AnyObject, Sendable {
     func reposition(
         token: UUID,
         screen: ResolvedScreen,
-        maxWidth: CGFloat,
+        maxWidth: CGFloat?,
         layoutProvider: (CGSize, CGRect) -> CGRect
     ) -> Bool
 
@@ -85,7 +85,7 @@ public final class Toast {
     private var presentationGeneration: UInt64 = 0
     private var activePlacement: ToastPlacement?
     private var activeResolvedScreen: ResolvedScreen?
-    private var activeMaxWidth: CGFloat = ToastLayoutCalculator.defaultMaxWidth
+    private var activeMaxWidth: CGFloat? = ToastLayoutCalculator.defaultMaxWidth
 
     private let teardownLock = OSAllocatedUnfairLock(initialState: TeardownState())
 
@@ -225,7 +225,7 @@ public final class Toast {
         }
 
         return show(options: resolvedOptions, onDismiss: onDismiss) {
-            ToastBannerView(message: trimmed, kind: kind)
+            ToastBannerView(message: trimmed, kind: kind, lineLimit: resolvedOptions.lineLimit)
         }
     }
 

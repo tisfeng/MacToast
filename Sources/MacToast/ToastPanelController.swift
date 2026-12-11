@@ -11,23 +11,33 @@ import SwiftUI
 final class ToastPanelController: ToastPresenting {
     private let panel: ToastPanel
     private let containerView: NSView
+    private let isReduceMotionEnabled: () -> Bool
     private var activeToken: UUID?
     private var activeScreenID: UInt32?
     private var activeHostingController: NSHostingController<AnyView>?
     private var animationGeneration: UInt64 = 0
 
-    init() {
+    var panelFrame: CGRect {
+        panel.frame
+    }
+
+    init(
+        isReduceMotionEnabled: @escaping () -> Bool = {
+            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+    ) {
         let container = NSView(frame: .zero)
         container.autoresizingMask = [.width, .height]
         self.containerView = container
         self.panel = ToastPanel(contentView: container)
+        self.isReduceMotionEnabled = isReduceMotionEnabled
     }
 
     func present(
         _ content: AnyView,
         token: UUID,
         screen: ResolvedScreen,
-        maxWidth: CGFloat,
+        maxWidth: CGFloat?,
         layoutProvider: (CGSize, CGRect) -> CGRect,
         shouldCommit: () -> Bool
     ) -> Bool {
@@ -39,9 +49,9 @@ final class ToastPanelController: ToastPresenting {
         let hostingController = NSHostingController(rootView: content)
         hostingController.sizingOptions = []
 
-        let panelSize = measurePanelSize(hostingController: hostingController, maxSize: maxSize)
-        let targetFrame = layoutProvider(panelSize, visibleFrame)
-        guard ToastLayoutCalculator.isValidVisibleFrame(targetFrame) else {
+        let initialSize = measurePanelSize(hostingController: hostingController, maxSize: maxSize)
+        let initialTargetFrame = layoutProvider(initialSize, visibleFrame)
+        guard ToastLayoutCalculator.isValidVisibleFrame(initialTargetFrame) else {
             return false
         }
 
@@ -56,10 +66,37 @@ final class ToastPanelController: ToastPresenting {
         activeToken = token
         activeScreenID = screen.screenID
 
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = isReduceMotionEnabled()
+        if !wasVisibleOnSameScreen && !reduceMotion {
+            // Hide before moving/mounting so cross-screen replacements never flash the previous toast.
+            panel.alphaValue = 0
+        }
+
+        // Mount into the panel container first so SwiftUI resolves real window backingScaleFactor
+        // and appearance metrics, then re-measure before displaying to avoid 0.5-1pt truncation or wrap.
+        applyPanelFrameImmediately(initialTargetFrame, display: false)
+        mountHostingController(hostingController)
+        hostingController.view.layoutSubtreeIfNeeded()
+
+        let measuredSize = measurePanelSize(hostingController: hostingController, maxSize: maxSize)
+        guard shouldCommit(), activeToken == token, animationGeneration == expectedGeneration else {
+            if activeToken == token {
+                activeToken = nil
+                activeScreenID = nil
+                panel.orderOut(nil)
+                clearMountedContent()
+            }
+            return false
+        }
+
+        let measuredTargetFrame = layoutProvider(measuredSize, visibleFrame)
+        let targetFrame = ToastLayoutCalculator.isValidVisibleFrame(measuredTargetFrame)
+            ? measuredTargetFrame
+            : initialTargetFrame
+
         if reduceMotion {
-            panel.setFrame(targetFrame, display: false)
-            mountHostingController(hostingController)
+            applyPanelFrameImmediately(targetFrame, display: false)
+            hostingController.view.frame = containerView.bounds
             panel.alphaValue = 1
             panel.orderFrontRegardless()
             panel.displayIfNeeded()
@@ -68,9 +105,10 @@ final class ToastPanelController: ToastPresenting {
         }
 
         if wasVisibleOnSameScreen {
-            // Apply target frame before mounting so SwiftUI never observes intermediate animated sizes.
-            panel.setFrame(targetFrame, display: false)
-            mountHostingController(hostingController)
+            // Cancel any in-flight entry frame animation and apply target frame before displaying
+            // so SwiftUI never observes stale or intermediate animated sizes.
+            applyPanelFrameImmediately(targetFrame, display: false)
+            hostingController.view.frame = containerView.bounds
             panel.orderFrontRegardless()
             panel.invalidateShadow()
 
@@ -103,8 +141,8 @@ final class ToastPanelController: ToastPresenting {
             height: targetFrame.height
         )
         panel.alphaValue = 0
-        panel.setFrame(startFrame, display: false)
-        mountHostingController(hostingController)
+        applyPanelFrameImmediately(startFrame, display: false)
+        hostingController.view.frame = containerView.bounds
         panel.orderFrontRegardless()
 
         NSAnimationContext.runAnimationGroup { context in
@@ -124,7 +162,7 @@ final class ToastPanelController: ToastPresenting {
     func reposition(
         token: UUID,
         screen: ResolvedScreen,
-        maxWidth: CGFloat,
+        maxWidth: CGFloat?,
         layoutProvider: (CGSize, CGRect) -> CGRect
     ) -> Bool {
         guard token == activeToken,
@@ -133,14 +171,28 @@ final class ToastPanelController: ToastPresenting {
             return false
         }
 
-        let panelSize = measurePanelSize(hostingController: hostingController, maxSize: maxSize)
-        let targetFrame = layoutProvider(panelSize, screen.visibleFrame)
-        guard ToastLayoutCalculator.isValidVisibleFrame(targetFrame) else {
+        let initialSize = measurePanelSize(hostingController: hostingController, maxSize: maxSize)
+        let initialTargetFrame = layoutProvider(initialSize, screen.visibleFrame)
+        guard ToastLayoutCalculator.isValidVisibleFrame(initialTargetFrame) else {
             return false
         }
 
         activeScreenID = screen.screenID
-        panel.setFrame(targetFrame, display: true)
+        applyPanelFrameImmediately(initialTargetFrame, display: false)
+        hostingController.view.frame = containerView.bounds
+        hostingController.view.layoutSubtreeIfNeeded()
+
+        // Re-measure after moving onto the target screen so backingScaleFactor changes take effect.
+        let measuredSize = measurePanelSize(hostingController: hostingController, maxSize: maxSize)
+        guard token == activeToken, activeHostingController === hostingController else {
+            return false
+        }
+        let measuredTargetFrame = layoutProvider(measuredSize, screen.visibleFrame)
+        let targetFrame = ToastLayoutCalculator.isValidVisibleFrame(measuredTargetFrame)
+            ? measuredTargetFrame
+            : initialTargetFrame
+
+        applyPanelFrameImmediately(targetFrame, display: true)
         hostingController.view.frame = containerView.bounds
         panel.invalidateShadow()
         return true
@@ -161,7 +213,7 @@ final class ToastPanelController: ToastPresenting {
         let expectedGeneration = animationGeneration
         let dismissingToken = activeToken
 
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = isReduceMotionEnabled()
         if reduceMotion {
             finishDismiss(expectedToken: dismissingToken, expectedGeneration: expectedGeneration)
             return
@@ -184,6 +236,17 @@ final class ToastPanelController: ToastPresenting {
         activeScreenID = nil
         panel.orderOut(nil)
         clearMountedContent()
+    }
+
+    private func applyPanelFrameImmediately(_ frame: NSRect, display: Bool) {
+        // Zero-duration animator commit cancels any in-flight AppKit frame animation so it
+        // cannot overwrite the new toast's frame on a subsequent tick.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            panel.animator().setFrame(frame, display: display)
+        }
+        panel.setFrame(frame, display: display)
     }
 
     private func mountHostingController(_ hostingController: NSHostingController<AnyView>) {
