@@ -12,8 +12,9 @@ struct MacToastDemoApp: App {
     var body: some Scene {
         WindowGroup("MacToast Demo") {
             DemoContentView()
-                .frame(minWidth: 420, minHeight: 340)
+                .frame(minWidth: 600, minHeight: 460)
         }
+        .defaultSize(width: 660, height: 500)
     }
 }
 
@@ -48,71 +49,371 @@ private enum DemoPlacement: String, CaseIterable, Identifiable {
 private struct DemoContentView: View {
     @State private var selectedPlacement: DemoPlacement = .top
     @State private var note = "Type here while a delayed toast triggers to verify non-activating focus..."
+    @State private var remainingSeconds: Int?
+    @State private var delayedTask: Task<(), Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("MacToast Demo")
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: 16) {
+            headerSection
 
-                Spacer()
+            HStack(alignment: .top, spacing: 14) {
+                placementCard
+                    .frame(width: 244)
+
+                actionsCard
+                    .frame(maxWidth: .infinity)
+            }
+
+            scratchpadCard
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onDisappear {
+            delayedTask?.cancel()
+            delayedTask = nil
+        }
+    }
+
+    private var headerSection: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.14))
+                Image(systemName: "sparkles.rectangle.stack.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .frame(width: 36, height: 36)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("MacToast")
+                    .font(.title3.weight(.semibold))
+                Text("Non-activating floating banners & HUDs")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button {
+                Toast.dismissAll()
+            } label: {
+                Label("Dismiss", systemImage: "xmark.circle")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+        }
+    }
+
+    private var placementCard: some View {
+        DemoCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Placement")
+                        .font(.headline)
+
+                    Spacer(minLength: 4)
+
+                    Text(selectedPlacement.rawValue)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(Color.accentColor.opacity(0.12))
+                        )
+                        .fixedSize()
+                }
+
+                ScreenPlacementGrid(selection: selectedPlacement) { chosen in
+                    selectedPlacement = chosen
+                    Toast.show(chosen.rawValue, kind: .info, at: chosen.placement)
+                }
 
                 Picker("Placement", selection: $selectedPlacement) {
                     ForEach(DemoPlacement.allCases) { item in
                         Text(item.rawValue).tag(item)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(width: 170)
+                .frame(maxWidth: .infinity)
             }
+        }
+    }
 
-            HStack(spacing: 8) {
-                Button("Info") {
-                    Toast.show("Auto Select Text: ON", kind: .info, at: selectedPlacement.placement)
-                }
-                Button("Success") {
-                    Toast.show("Saved to clipboard", kind: .success, at: selectedPlacement.placement)
-                }
-                Button("Empty OCR (2-line)") {
-                    Toast.show(
-                        "OCR result is empty.\nPlease manually select a language and try again.",
-                        kind: .warning,
-                        at: selectedPlacement.placement
-                    )
-                }
-                Button("Error") {
-                    Toast.show("Network request timed out.", kind: .error, at: selectedPlacement.placement)
-                }
-            }
+    private var actionsCard: some View {
+        DemoCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Banners")
+                    .font(.headline)
 
-            HStack(spacing: 8) {
-                Button("Cursor ✓ HUD") {
-                    Toast.show(at: .cursor, duration: .seconds(1)) {
-                        ToastIconHUDView(systemImage: "checkmark", tint: .green)
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 8),
+                        GridItem(.flexible(), spacing: 8),
+                    ],
+                    spacing: 8
+                ) {
+                    BannerStyleButton(
+                        title: "Info",
+                        subtitle: "Toggle notice",
+                        symbol: "info.circle.fill",
+                        tint: .blue
+                    ) {
+                        Toast.show("Auto Select Text: ON", kind: .info, at: selectedPlacement.placement)
                     }
-                }
 
-                Button("Delayed Banner (3s)") {
-                    let placement = selectedPlacement.placement
-                    Task {
-                        try? await Task.sleep(for: .seconds(3))
+                    BannerStyleButton(
+                        title: "Success",
+                        subtitle: "Clipboard action",
+                        symbol: "checkmark.circle.fill",
+                        tint: .green
+                    ) {
+                        Toast.show("Saved to clipboard", kind: .success, at: selectedPlacement.placement)
+                    }
+
+                    BannerStyleButton(
+                        title: "Warning",
+                        subtitle: "2-line OCR empty",
+                        symbol: "exclamationmark.triangle.fill",
+                        tint: .orange
+                    ) {
                         Toast.show(
-                            "Triggered while another app or text field is focused.",
-                            kind: .info,
-                            at: placement
+                            "OCR result is empty.\nPlease manually select a language and try again.",
+                            kind: .warning,
+                            at: selectedPlacement.placement
                         )
                     }
+
+                    BannerStyleButton(
+                        title: "Error",
+                        subtitle: "Timeout alert",
+                        symbol: "xmark.circle.fill",
+                        tint: .red
+                    ) {
+                        Toast.show("Network request timed out.", kind: .error, at: selectedPlacement.placement)
+                    }
                 }
 
-                Button("Dismiss") {
-                    Toast.dismissAll()
+                Divider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("HUD & Focus Test")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            Toast.show(at: .cursor, duration: .seconds(1)) {
+                                ToastIconHUDView(systemImage: "checkmark", tint: .green)
+                            }
+                        } label: {
+                            Label("Cursor HUD", systemImage: "cursorarrow.click.2")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+
+                        Button {
+                            triggerDelayedToast()
+                        } label: {
+                            Label(
+                                remainingSeconds.map { "Firing in \($0)s…" } ?? "Delayed (3s)",
+                                systemImage: "timer"
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                    }
                 }
             }
-
-            TextEditor(text: $note)
-                .font(.body)
-                .border(Color.secondary.opacity(0.25))
         }
-        .padding(16)
+    }
+
+    private var scratchpadCard: some View {
+        DemoCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Focus Verification")
+                        .font(.headline)
+                    Spacer()
+                    Text("Type while Delayed (3s) triggers to confirm focus stays intact")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                TextEditor(text: $note)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(minHeight: 110, maxHeight: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color(nsColor: .textBackgroundColor))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                    )
+            }
+        }
+    }
+
+    private func triggerDelayedToast() {
+        delayedTask?.cancel()
+        let placement = selectedPlacement.placement
+        delayedTask = Task { @MainActor in
+            for secondsLeft in stride(from: 3, through: 1, by: -1) {
+                remainingSeconds = secondsLeft
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else {
+                    remainingSeconds = nil
+                    return
+                }
+            }
+            remainingSeconds = nil
+            Toast.show(
+                "Triggered while another app or text field is focused.",
+                kind: .info,
+                at: placement
+            )
+        }
+    }
+}
+
+private struct DemoCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+            )
+    }
+}
+
+private struct BannerStyleButton: View {
+    let title: String
+    let subtitle: String
+    let symbol: String
+    let tint: Color
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 22)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(isHovered ? 0.14 : 0.07), lineWidth: 0.75)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}
+
+private struct ScreenPlacementGrid: View {
+    let selection: DemoPlacement
+    let onSelect: (DemoPlacement) -> Void
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Subtle macOS menu bar indicator
+            HStack(spacing: 4) {
+                Circle().fill(Color.primary.opacity(0.22)).frame(width: 4, height: 4)
+                Capsule().fill(Color.primary.opacity(0.16)).frame(width: 24, height: 3)
+                Spacer()
+                Capsule().fill(Color.primary.opacity(0.16)).frame(width: 14, height: 3)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.04))
+
+            Divider()
+                .opacity(0.5)
+
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(DemoPlacement.allCases) { item in
+                    let isSelected = item == selection
+                    Button {
+                        onSelect(item)
+                    } label: {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.07))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(
+                                        isSelected ? Color.accentColor : Color.primary.opacity(0.08),
+                                        lineWidth: 0.75
+                                    )
+                            )
+                            .overlay {
+                                Circle()
+                                    .fill(isSelected ? Color.white : Color.secondary.opacity(0.45))
+                                    .frame(width: 5, height: 5)
+                            }
+                            .frame(height: 28)
+                            .help(item.rawValue)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+
+            // Subtle macOS Dock indicator
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(0.15))
+                .frame(width: 54, height: 4)
+                .padding(.bottom, 6)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor).opacity(0.65))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
