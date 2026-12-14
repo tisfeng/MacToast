@@ -32,7 +32,7 @@
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/tisfeng/MacToast.git", from: "0.3.0"),
+    .package(url: "https://github.com/tisfeng/MacToast.git", from: "0.3.1"),
 ]
 ```
 
