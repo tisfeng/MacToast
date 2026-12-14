@@ -30,5 +30,5 @@
 ## 公开 API、文档与文案
 
 - 将 `Toast` 的静态与实例入口、`ToastOptions`、`ToastPlacement`、`ToastKind`、`ToastHandle`、`ToastDismissReason` 及其默认值、时长限幅（`[0.5s, 30s]`）、合并与关闭语义视为调用方契约；变更前评估兼容性，获准的破坏性改动须附迁移说明。
-- 公开 API 或用户可见行为有变时，同步更新 [`README.md`](../../README.md)、[`README.zh-CN.md`](../../README.zh-CN.md) 与 [`MacToastDemoApp.swift`](../../Examples/MacToastDemo/Sources/MacToastDemo/MacToastDemoApp.swift)。
+- 公开 API 或用户可见行为有变时，同步更新 [`README.md`](../../README.md)、[`README.en.md`](../../README.en.md) 与 [`MacToastDemoApp.swift`](../../Examples/MacToastDemo/Sources/MacToastDemo/MacToastDemoApp.swift)。
 - Toast 提示文案由宿主应用提供并负责本地化，库内不引入 `Localizable.xcstrings` 或内置语言资源。

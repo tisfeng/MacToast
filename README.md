@@ -2,14 +2,14 @@
 
 # MacToast
 
-Lightweight, zero-dependency floating toasts and HUDs for macOS that never steal focus.
+轻量、零依赖的 macOS 悬浮提示（Toast / HUD）组件，不抢占应用焦点。
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B-blue?style=flat-square)](https://developer.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange?style=flat-square)](https://swift.org)
 [![SPM](https://img.shields.io/badge/SPM-compatible-brightgreen?style=flat-square)](https://swift.org/package-manager/)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
 
-English | [简体中文](README.zh-CN.md)
+简体中文 | [English](README.en.md)
 
 <br />
 
@@ -17,18 +17,18 @@ English | [简体中文](README.zh-CN.md)
 
 </div>
 
-## Features
+## 特性
 
-- **Never steals focus**: Appears without interrupting the active app, and mouse clicks pass straight through.
-- **Works without windows**: Ideal for menu bar apps, global shortcuts, and background tasks.
-- **Flexible positioning**: 9 screen positions, near the cursor, or custom coordinates — automatically avoiding the menu bar, Dock, and notch.
-- **Ready to use & customizable**: 4 built-in banner styles, a compact icon HUD, or any custom SwiftUI view.
+- **不打扰当前操作**：弹出时不抢焦点，鼠标点击直接穿透。
+- **无需可见窗口**：适用于菜单栏应用、全局快捷键与后台任务。
+- **灵活定位**：支持屏幕九宫格、鼠标附近与自定义位置，自动避开菜单栏、Dock 与刘海。
+- **开箱即用 & 可定制**：内置 4 种语义横幅与紧凑图标 HUD，也支持任意 SwiftUI 视图。
 
-## Installation
+## 安装
 
-Requires macOS 13+, Swift 6.0+, and Xcode 16+.
+系统要求：macOS 13+ · Swift 6.0+ · Xcode 16+。
 
-Add `MacToast` to your `Package.swift`:
+在 `Package.swift` 中添加依赖：
 
 ```swift
 dependencies: [
@@ -36,73 +36,73 @@ dependencies: [
 ]
 ```
 
-Or add it in Xcode via **File → Add Package Dependencies…** using the repository URL.
+也可以在 Xcode 中通过 **File → Add Package Dependencies…** 输入仓库地址直接添加。
 
-## Usage
+## 使用方式
 
-### Basic & Styles
+### 基础提示与样式
 
 ```swift
 import MacToast
 
-Toast.show("Syncing...")
-Toast.show("Saved to clipboard", kind: .success)
-Toast.show("Storage is almost full", kind: .warning)
-Toast.show("Network connection failed", kind: .error)
+Toast.show("正在同步...")
+Toast.show("已复制到剪贴板", kind: .success)
+Toast.show("存储空间即将不足", kind: .warning)
+Toast.show("网络连接失败", kind: .error)
 ```
 
-Call from `@MainActor`. By default, toasts appear at the top of the screen, replace any active toast, and dismiss automatically.
+请在 `@MainActor` 上调用。默认显示在屏幕顶部、自动关闭，新提示会替换当前正在展示的提示。
 
-### Position & Duration
+### 位置与时长
 
 ```swift
-Toast.show("Export finished", kind: .success, at: .topRight, duration: .seconds(3))
+Toast.show("导出完成", kind: .success, at: .topRight, duration: .seconds(3))
 ```
 
-Available placements: `.topLeft`, `.top`, `.topRight`, `.left`, `.center`, `.right`, `.bottomLeft`, `.bottom`, `.bottomRight`, `.cursor`, and `.near(point:)`.
+可用位置：`.topLeft`、`.top`、`.topRight`、`.left`、`.center`、`.right`、`.bottomLeft`、`.bottom`、`.bottomRight`、`.cursor`、`.near(point:)`。
 
-### Icon HUD & Custom View
+### 图标 HUD 与自定义视图
 
 ```swift
-// Compact icon HUD near the mouse cursor
+// 鼠标附近显示紧凑图标 HUD
 Toast.show(at: .cursor, duration: .seconds(1)) {
     ToastIconHUDView(systemImage: "checkmark")
 }
 
-// Any custom SwiftUI view
+// 任意自定义 SwiftUI 视图
 Toast.show(at: .bottom, duration: .seconds(2)) {
-    Label("AirPods Connected", systemImage: "airpodspro")
+    Label("AirPods 已连接", systemImage: "airpodspro")
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(.regularMaterial, in: Capsule())
 }
 ```
 
-### Width & Line Limit
+### 宽度与行数控制
 
 ```swift
 Toast.show(
-    "A longer message with a custom width and line cap.",
+    "这是一条限制最大宽度和最大行数的较长提示文本。",
     kind: .info,
     options: ToastOptions(maxWidth: 360, lineLimit: 2)
 )
 
-// Expand naturally up to screen width, single-line truncation
-Toast.show("Single-line status message", options: ToastOptions(maxWidth: nil, lineLimit: 1))
+// 不限制固定宽度（按内容宽度自适应），严格单行省略
+Toast.show("单行状态提示", options: ToastOptions(maxWidth: nil, lineLimit: 1))
 ```
 
-### Manual Dismissal
+### 手动关闭
 
 ```swift
-let handle = Toast.show("Working...", at: .bottom, duration: .seconds(10))
+let handle = Toast.show("正在处理...", at: .bottom, duration: .seconds(10))
 
-Toast.dismiss(handle) // or Toast.dismissAll()
+Toast.dismiss(handle) // 或 Toast.dismissAll()
 ```
 
-## Demo
+## 示例应用
 
-Open `MacToast.xcodeproj`, select the `MacToastDemo` scheme, and press `⌘R` to try the interactive demo app.
+打开 `MacToast.xcodeproj`，选择 `MacToastDemo` scheme 并按 `⌘R` 即可体验交互示例。
 
-## License
+## 许可证
 
-MIT License. See [LICENSE](LICENSE).
+基于 MIT 许可证开源，详见 [LICENSE](LICENSE)。
