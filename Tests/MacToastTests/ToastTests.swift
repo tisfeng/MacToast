@@ -146,6 +146,46 @@ struct ToastTests {
         #expect(!presenter.isVisible)
     }
 
+    @Test("Never shortens active deadline when a shorter coalesced request arrives, and extends equal durations")
+    func coalescingDeadlineNeverShortens() async {
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        // Long (4s) -> short (0.5s) within coalesce window: keep original 4s deadline.
+        let initialOptions = ToastOptions(duration: .seconds(4), coalesceKey: "warn", coalesceWindow: .milliseconds(500))
+        let h1 = toast.show("Long warning", options: initialOptions)
+        let originalDeadline = clock.now.advanced(by: .seconds(4))
+        await clock.waitUntilScheduledCount(1)
+        #expect(clock.lastDeadline == originalDeadline)
+
+        await clock.advance(by: .milliseconds(200))
+        let shorterOptions = ToastOptions(duration: .milliseconds(500), coalesceKey: "warn", coalesceWindow: .milliseconds(500))
+        let h2 = toast.show("Short warning", options: shorterOptions)
+        await clock.waitUntilScheduledCount(2)
+        #expect(h2 == h1)
+        #expect(presenter.presentCount == 1)
+        #expect(clock.lastDeadline == originalDeadline)
+
+        // Equal duration (4s) within coalesce window: extend to new later deadline.
+        await clock.advance(by: .milliseconds(100))
+        let equalOptions = ToastOptions(duration: .seconds(4), coalesceKey: "warn", coalesceWindow: .milliseconds(500))
+        let expectedExtendedDeadline = clock.now.advanced(by: .seconds(4))
+        let h3 = toast.show("Equal warning", options: equalOptions)
+        await clock.waitUntilScheduledCount(3)
+        #expect(h3 == h1)
+        #expect(clock.lastDeadline == expectedExtendedDeadline)
+
+        await clock.advance(by: .seconds(3))
+        await Task.yield()
+        #expect(presenter.isVisible)
+
+        await clock.advance(by: .seconds(1))
+        await Task.yield()
+        #expect(!presenter.isVisible)
+    }
+
     @Test("Synchronously reports dismissed for empty messages or missing screens without disturbing active toast")
     func emptyMessageAndMissingScreen() {
         let clock = FakeToastClock()

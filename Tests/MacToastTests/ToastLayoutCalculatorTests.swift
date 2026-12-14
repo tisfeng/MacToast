@@ -182,4 +182,28 @@ struct ToastLayoutCalculatorTests {
             #expect(clamped == tinyFrame)
         }
     }
+
+    @Test("Clamps vertical inset symmetrically for top and bottom placements in short visible frames")
+    func shortVisibleFrameSymmetricVerticalInset() {
+        let shortFrame = CGRect(x: 0, y: 0, width: 400, height: 60)
+        let panelSize = CGSize(width: 200, height: 44)
+
+        let topFrame = ToastLayoutCalculator.frame(
+            for: .top,
+            panelSize: panelSize,
+            visibleFrame: shortFrame,
+            verticalInset: 16
+        )
+        let bottomFrame = ToastLayoutCalculator.frame(
+            for: .bottom,
+            panelSize: panelSize,
+            visibleFrame: shortFrame,
+            verticalInset: 16
+        )
+
+        #expect(shortFrame.contains(topFrame))
+        #expect(shortFrame.contains(bottomFrame))
+        #expect(shortFrame.maxY - topFrame.maxY == 8)
+        #expect(bottomFrame.minY - shortFrame.minY == 8)
+    }
 }

@@ -146,6 +146,7 @@ struct ToastLifecycleTests {
             screenID: 1,
             anchorPoint: nil,
             now: start,
+            deadline: start.advanced(by: .seconds(2)),
             onDismiss: { reasons.append($0) }
         )
 
@@ -154,6 +155,7 @@ struct ToastLifecycleTests {
             screenID: 1,
             anchorPoint: nil,
             now: start + .milliseconds(50),
+            deadline: (start + .milliseconds(50)).advanced(by: .seconds(2)),
             onDismiss: { reasons.append($0) }
         )
         second.replacedOnDismiss?(.replaced)
@@ -171,6 +173,7 @@ struct ToastLifecycleTests {
             screenID: 1,
             anchorPoint: nil,
             now: start + .milliseconds(100),
+            deadline: (start + .milliseconds(100)).advanced(by: .seconds(2)),
             onDismiss: { reasons.append($0) }
         )
         let cleared = state.dismissAll()

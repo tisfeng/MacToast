@@ -288,12 +288,13 @@ public final class Toast {
             screenPosition: resolution.screenPosition,
             anchorPoint: resolution.anchorPoint,
             hasDismissHandler: onDismiss != nil,
-            now: now
+            now: now,
+            deadline: deadline
         ) {
             scheduleDismiss(
                 for: coalesced.handle,
                 timerGeneration: coalesced.timerGeneration,
-                deadline: deadline
+                deadline: coalesced.deadline
             )
             return coalesced.handle
         }
@@ -340,6 +341,7 @@ public final class Toast {
             screenPosition: resolution.screenPosition,
             anchorPoint: resolution.anchorPoint,
             now: now,
+            deadline: deadline,
             onDismiss: onDismiss
         )
 
@@ -509,13 +511,15 @@ struct ToastLifecycleState {
         var screenPosition: ToastScreenPosition?
         var anchorPoint: CGPoint?
         let shownAt: ContinuousClock.Instant
-        let timerGeneration: UInt64
+        var deadline: ContinuousClock.Instant
+        var timerGeneration: UInt64
         let onDismiss: (@MainActor (ToastDismissReason) -> Void)?
     }
 
     struct CoalesceMatch {
         let handle: ToastHandle
         let timerGeneration: UInt64
+        let deadline: ContinuousClock.Instant
     }
 
     struct CommitResult {
@@ -546,7 +550,8 @@ struct ToastLifecycleState {
         screenPosition: ToastScreenPosition? = nil,
         anchorPoint: CGPoint?,
         hasDismissHandler: Bool,
-        now: ContinuousClock.Instant
+        now: ContinuousClock.Instant,
+        deadline: ContinuousClock.Instant
     ) -> CoalesceMatch? {
         guard var current = active,
               !hasDismissHandler,
@@ -561,18 +566,15 @@ struct ToastLifecycleState {
         }
 
         nextTimerGeneration &+= 1
-        current = ActivePresentation(
-            handle: current.handle,
-            coalesceKey: current.coalesceKey,
-            screenID: current.screenID,
-            screenPosition: current.screenPosition,
-            anchorPoint: current.anchorPoint,
-            shownAt: current.shownAt,
-            timerGeneration: nextTimerGeneration,
-            onDismiss: current.onDismiss
-        )
+        let extendedDeadline = max(current.deadline, deadline)
+        current.deadline = extendedDeadline
+        current.timerGeneration = nextTimerGeneration
         active = current
-        return CoalesceMatch(handle: current.handle, timerGeneration: nextTimerGeneration)
+        return CoalesceMatch(
+            handle: current.handle,
+            timerGeneration: nextTimerGeneration,
+            deadline: extendedDeadline
+        )
     }
 
     mutating func commitPresentation(
@@ -582,6 +584,7 @@ struct ToastLifecycleState {
         screenPosition: ToastScreenPosition? = nil,
         anchorPoint: CGPoint?,
         now: ContinuousClock.Instant,
+        deadline: ContinuousClock.Instant,
         onDismiss: (@MainActor (ToastDismissReason) -> Void)?
     ) -> CommitResult {
         let replacedHandler = active?.onDismiss
@@ -594,6 +597,7 @@ struct ToastLifecycleState {
             screenPosition: screenPosition,
             anchorPoint: anchorPoint,
             shownAt: now,
+            deadline: deadline,
             timerGeneration: timerGeneration,
             onDismiss: onDismiss
         )
@@ -613,6 +617,7 @@ struct ToastLifecycleState {
         now: ContinuousClock.Instant,
         onDismiss: (@MainActor (ToastDismissReason) -> Void)?
     ) -> BeginResult {
+        let defaultDeadline = now.advanced(by: .seconds(2))
         if let coalesced = coalesceIfEligible(
             coalesceKey: coalesceKey,
             coalesceWindow: coalesceWindow,
@@ -620,7 +625,8 @@ struct ToastLifecycleState {
             screenPosition: screenPosition,
             anchorPoint: anchorPoint,
             hasDismissHandler: onDismiss != nil,
-            now: now
+            now: now,
+            deadline: defaultDeadline
         ) {
             return .coalesced(coalesced.handle)
         }
@@ -631,6 +637,7 @@ struct ToastLifecycleState {
             screenPosition: screenPosition,
             anchorPoint: anchorPoint,
             now: now,
+            deadline: defaultDeadline,
             onDismiss: onDismiss
         )
         return .presented(newHandle: committed.handle, replacedOnDismiss: committed.replacedOnDismiss)

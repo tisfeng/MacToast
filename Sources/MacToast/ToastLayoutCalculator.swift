@@ -122,7 +122,7 @@ enum ToastLayoutCalculator {
         let desiredY: CGFloat
         switch position {
         case .topLeft, .top, .topRight:
-            desiredY = visibleFrame.maxY - safeVerticalInset - safeSize.height
+            desiredY = visibleFrame.maxY - effectiveVerticalInset - safeSize.height
         case .left, .center, .right:
             desiredY = visibleFrame.midY - safeSize.height / 2
         case .bottomLeft, .bottom, .bottomRight:
