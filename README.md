@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 A lightweight, zero-dependency SwiftUI + non-activating `NSPanel` floating toast and HUD library for macOS 13+.
 
-![MacToast Demo](docs/assets/demo.gif)
+<img src="docs/assets/demo.gif" width="756" alt="MacToast Demo" />
 
 ## Features
 

@@ -4,7 +4,7 @@
 
 面向 macOS 13+ 的轻量级零依赖 SwiftUI + 非激活 `NSPanel` 悬浮提示（Toast / HUD）组件库。
 
-![MacToast Demo](docs/assets/demo.gif)
+<img src="docs/assets/demo.gif" width="756" alt="MacToast Demo" />
 
 ## 特性
 
