@@ -38,6 +38,7 @@ final class ToastPanelController: ToastPresenting {
         token: UUID,
         screen: ResolvedScreen,
         maxWidth: CGFloat?,
+        windowLevel: NSWindow.Level,
         layoutProvider: (CGSize, CGRect) -> CGRect,
         shouldCommit: () -> Bool
     ) -> Bool {
@@ -93,6 +94,8 @@ final class ToastPanelController: ToastPresenting {
         let targetFrame = ToastLayoutCalculator.isValidVisibleFrame(measuredTargetFrame)
             ? measuredTargetFrame
             : initialTargetFrame
+
+        panel.level = windowLevel
 
         if reduceMotion {
             applyPanelFrameImmediately(targetFrame, display: false)
@@ -157,6 +160,16 @@ final class ToastPanelController: ToastPresenting {
             }
         }
         return true
+    }
+
+    func updateWindowLevel(_ level: NSWindow.Level, token: UUID) {
+        guard activeToken == token, panel.level != level else {
+            return
+        }
+        panel.level = level
+        if panel.isVisible {
+            panel.orderFrontRegardless()
+        }
     }
 
     func reposition(
@@ -303,7 +316,7 @@ private final class ToastPanel: NSPanel {
         )
         self.contentView = contentView
         isFloatingPanel = true
-        level = .floating
+        level = .popUpMenu
         backgroundColor = .clear
         isOpaque = false
         hasShadow = true

@@ -91,6 +91,21 @@ Toast.show(
 Toast.show("Single-line status message", options: ToastOptions(maxWidth: nil, lineLimit: 1))
 ```
 
+### Window Level
+
+```swift
+// Uses .popUpMenu by default so toasts stay above floating and modal panels
+Toast.show("Saved")
+
+// Customize the panel window level when needed (e.g. .floating)
+Toast.show(
+    "Lower-level notice",
+    options: ToastOptions(windowLevel: .floating)
+)
+```
+
+`windowLevel` defaults to `.popUpMenu` while preserving non-activating and click-through panel behavior. Coalesced presentations (`coalesceKey`) keep the existing view and `ToastHandle` while syncing to the latest requested level; lower levels may be occluded by higher-level windows.
+
 ### Manual Dismissal
 
 ```swift

@@ -51,9 +51,12 @@ protocol ToastPresenting: AnyObject, Sendable {
         token: UUID,
         screen: ResolvedScreen,
         maxWidth: CGFloat?,
+        windowLevel: NSWindow.Level,
         layoutProvider: (CGSize, CGRect) -> CGRect,
         shouldCommit: () -> Bool
     ) -> Bool
+
+    func updateWindowLevel(_ level: NSWindow.Level, token: UUID)
 
     func reposition(
         token: UUID,
@@ -296,6 +299,7 @@ public final class Toast {
                 timerGeneration: coalesced.timerGeneration,
                 deadline: coalesced.deadline
             )
+            panelPresenter.updateWindowLevel(options.windowLevel, token: coalesced.handle.id)
             return coalesced.handle
         }
 
@@ -314,6 +318,7 @@ public final class Toast {
             token: candidateHandle.id,
             screen: resolution,
             maxWidth: options.maxWidth,
+            windowLevel: options.windowLevel,
             layoutProvider: Self.layoutProvider(for: resolution),
             shouldCommit: { [weak self] in
                 self?.presentationGeneration == expectedGeneration

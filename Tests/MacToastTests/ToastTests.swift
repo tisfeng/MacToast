@@ -314,6 +314,86 @@ struct ToastTests {
         #expect(presenter.lastMaxWidth == nil)
     }
 
+    @Test("Uses .popUpMenu by default and applies custom windowLevel across present, reuse, replacement, and coalescing")
+    func windowLevelPropagationAndCoalescing() async {
+        #expect(ToastOptions.default.windowLevel == .popUpMenu)
+
+        let clock = FakeToastClock()
+        let presenter = RecordingPanelPresenter()
+        let resolver = MockScreenResolver()
+        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
+
+        _ = toast.show("Default")
+        #expect(presenter.lastWindowLevel == .popUpMenu)
+
+        _ = toast.show("At Corner", at: .topRight)
+        #expect(presenter.lastWindowLevel == .popUpMenu)
+
+        _ = toast.show("Floating", options: ToastOptions(windowLevel: .floating))
+        #expect(presenter.lastWindowLevel == .floating)
+
+        let customLevel = NSWindow.Level(rawValue: 20)
+        _ = toast.show(options: ToastOptions(placement: .cursor, windowLevel: customLevel)) {
+            ToastIconHUDView(systemImage: "checkmark", tint: .green)
+        }
+        #expect(presenter.lastWindowLevel == customLevel)
+
+        // Omitting windowLevel on subsequent presentation restores .popUpMenu.
+        _ = toast.show("Restored default")
+        #expect(presenter.lastWindowLevel == .popUpMenu)
+
+        // Empty message or missing screen with a different windowLevel does not disturb active toast.
+        _ = toast.show("Active Floating", options: ToastOptions(windowLevel: .floating))
+        #expect(presenter.lastWindowLevel == .floating)
+        let presentCountBeforeInvalid = presenter.presentCount
+
+        _ = toast.show("   ", options: ToastOptions(windowLevel: .normal))
+        #expect(presenter.presentCount == presentCountBeforeInvalid)
+        #expect(presenter.lastWindowLevel == .floating)
+
+        let savedScreen = resolver.nextResolvedScreen
+        resolver.nextResolvedScreen = nil
+        _ = toast.show("Missing screen", options: ToastOptions(windowLevel: .normal))
+        #expect(presenter.presentCount == presentCountBeforeInvalid)
+        #expect(presenter.lastWindowLevel == .floating)
+        resolver.nextResolvedScreen = savedScreen
+
+        // Coalescing updates windowLevel in place while preserving handle and non-shortening deadline.
+        let h1 = toast.show(
+            "Syncing",
+            options: ToastOptions(duration: .seconds(4), coalesceKey: "sync", coalesceWindow: .milliseconds(500), windowLevel: .floating)
+        )
+        let originalDeadline = clock.now.advanced(by: .seconds(4))
+        await clock.waitUntilScheduledCount(7)
+        #expect(presenter.lastWindowLevel == .floating)
+        let presentsBeforeCoalesce = presenter.presentCount
+
+        await clock.advance(by: .milliseconds(150))
+        let h2 = toast.show(
+            "Syncing",
+            options: ToastOptions(duration: .milliseconds(500), coalesceKey: "sync", coalesceWindow: .milliseconds(500), windowLevel: .statusBar)
+        )
+        await clock.waitUntilScheduledCount(8)
+        #expect(h2 == h1)
+        #expect(presenter.presentCount == presentsBeforeCoalesce)
+        #expect(presenter.windowLevelUpdateCount == 1)
+        #expect(presenter.lastWindowLevel == .statusBar)
+        #expect(clock.lastDeadline == originalDeadline)
+
+        // Stale token update is ignored.
+        presenter.updateWindowLevel(.normal, token: UUID())
+        #expect(presenter.lastWindowLevel == .statusBar)
+
+        // Pre-commit re-entry does not allow aborted outer request to overwrite inner windowLevel.
+        presenter.onMeasure = {
+            _ = toast.show("Inner", options: ToastOptions(windowLevel: .popUpMenu))
+        }
+        _ = toast.show(options: ToastOptions(windowLevel: .normal)) {
+            Text("Outer")
+        }
+        #expect(presenter.lastWindowLevel == .popUpMenu)
+    }
+
     @Test("Measures ToastBannerView and ToastIconHUDView cleanly across short, long Chinese, and narrow bounds")
     func bannerAndHUDViewSizing() {
         let shortController = NSHostingController(
@@ -402,6 +482,7 @@ struct ToastTests {
                 token: token,
                 screen: screen,
                 maxWidth: 420,
+                windowLevel: .popUpMenu,
                 layoutProvider: { size, visibleFrame in
                     if let anchor = screen.anchorPoint {
                         ToastLayoutCalculator.nearFrame(
@@ -499,6 +580,7 @@ struct ToastTests {
                 token: UUID(),
                 screen: topScreen,
                 maxWidth: 420,
+                windowLevel: .floating,
                 layoutProvider: layout,
                 shouldCommit: { true }
             )
@@ -507,15 +589,24 @@ struct ToastTests {
 
         // Replace mid-animation with a wider 2-line warning toast and verify the old animation never overwrites it.
         var expectedWarningFrame: CGRect = .zero
+        let spyBox = PanelSpyBox()
+        let secondToken = UUID()
         #expect(
             controller.present(
-                AnyView(ToastBannerView(
-                    message: "OCR result is empty.\nPlease manually select a language and try again.",
-                    kind: .warning
-                )),
-                token: UUID(),
+                AnyView(
+                    VStack(spacing: 0) {
+                        ToastBannerView(
+                            message: "OCR result is empty.\nPlease manually select a language and try again.",
+                            kind: .warning
+                        )
+                        PanelSpyView(box: spyBox)
+                            .frame(width: 1, height: 1)
+                    }
+                ),
+                token: secondToken,
                 screen: topScreen,
                 maxWidth: 420,
+                windowLevel: .statusBar,
                 layoutProvider: { size, visibleFrame in
                     let frame = ToastLayoutCalculator.frame(for: .top, panelSize: size, visibleFrame: visibleFrame)
                     expectedWarningFrame = frame
@@ -525,14 +616,192 @@ struct ToastTests {
             )
         )
 
+        // Coalesced level update mid-animation preserves animation completion and updates level.
+        controller.updateWindowLevel(.popUpMenu, token: secondToken)
+
         // Wait past the original 0.18s entry animation duration.
         try? await Task.sleep(for: .milliseconds(250))
         #expect(controller.panelFrame.size == expectedWarningFrame.size)
         #expect(abs(controller.panelFrame.origin.x - expectedWarningFrame.origin.x) <= 1)
         #expect(abs(controller.panelFrame.origin.y - expectedWarningFrame.origin.y) <= 1)
+        #expect(spyBox.window?.level == .popUpMenu)
+        #expect(spyBox.window?.alphaValue == 1)
 
         controller.invalidate()
         try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    @Test("Applies default and custom windowLevel on real NSPanel across replacement, coalescing, cross-screen, reuse, reposition, and abort")
+    func realPanelWindowLevelLifecycle() async throws {
+        _ = NSApplication.shared
+        let clock = FakeToastClock()
+        let controller = ToastPanelController(isReduceMotionEnabled: { true })
+        let resolver = MockScreenResolver()
+        let center = NotificationCenter()
+        let toast = Toast(
+            panelPresenter: controller,
+            screenResolver: resolver,
+            clock: clock,
+            notificationCenter: center
+        )
+
+        func pumpMainRunLoop() {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+
+        // 1. Default presentation uses .popUpMenu and preserves non-activating passthrough panel attributes.
+        let defaultBox = PanelSpyBox()
+        _ = toast.show(options: .default) {
+            SpyContentView(box: defaultBox, label: "Default")
+        }
+        pumpMainRunLoop()
+
+        let panel = try #require(defaultBox.window as? NSPanel)
+        #expect(panel.level == .popUpMenu)
+        #expect(panel.level.rawValue == NSWindow.Level.popUpMenu.rawValue)
+        #expect(panel.isFloatingPanel)
+        #expect(!panel.styleMask.contains(.titled))
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(panel.ignoresMouseEvents)
+        #expect(!panel.hidesOnDeactivate)
+        #expect(panel.collectionBehavior == [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle])
+        #expect(!panel.canBecomeKey)
+        #expect(!panel.canBecomeMain)
+        #expect(panel.isVisible)
+
+        // 2. Same-screen replacement updates panel level down to .normal (0) while reusing panel.
+        let normalBox = PanelSpyBox()
+        _ = toast.show(options: ToastOptions(windowLevel: .normal)) {
+            SpyContentView(box: normalBox, label: "Normal")
+        }
+        pumpMainRunLoop()
+        #expect(normalBox.window === panel)
+        #expect(panel.level == .normal)
+        #expect(panel.level.rawValue == 0)
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(panel.ignoresMouseEvents)
+        #expect(!panel.hidesOnDeactivate)
+
+        // 3. Coalescing preserves view/handle and updates panel level in place (both up and down).
+        let coalesceBox = PanelSpyBox()
+        let h1 = toast.show(
+            options: ToastOptions(duration: .seconds(4), coalesceKey: "k", coalesceWindow: .milliseconds(500), windowLevel: .floating)
+        ) {
+            SpyContentView(box: coalesceBox, label: "Coalesce")
+        }
+        pumpMainRunLoop()
+        #expect(coalesceBox.window === panel)
+        #expect(panel.level == .floating)
+        #expect(coalesceBox.buildCount == 1)
+
+        await clock.advance(by: .milliseconds(100))
+        let h2 = toast.show(
+            options: ToastOptions(duration: .seconds(4), coalesceKey: "k", coalesceWindow: .milliseconds(500), windowLevel: .popUpMenu)
+        ) {
+            SpyContentView(box: coalesceBox, label: "Coalesce Updated")
+        }
+        pumpMainRunLoop()
+        #expect(h2 == h1)
+        #expect(coalesceBox.buildCount == 1)
+        #expect(panel.level == .popUpMenu)
+
+        await clock.advance(by: .milliseconds(100))
+        let h3 = toast.show(
+            options: ToastOptions(duration: .seconds(4), coalesceKey: "k", coalesceWindow: .milliseconds(500), windowLevel: .modalPanel)
+        ) {
+            SpyContentView(box: coalesceBox, label: "Coalesce Down")
+        }
+        pumpMainRunLoop()
+        #expect(h3 == h1)
+        #expect(coalesceBox.buildCount == 1)
+        #expect(panel.level == .modalPanel)
+
+        // 4. Reposition on screen parameter changes actually moves the panel and preserves current level.
+        let frameBeforeReposition = panel.frame
+        let resizedDescriptor = ScreenDescriptor(
+            id: 1,
+            frame: CGRect(x: 0, y: 0, width: 1280, height: 760),
+            visibleFrame: CGRect(x: 0, y: 60, width: 1280, height: 680),
+            localizedName: "Resized"
+        )
+        let resizedScreen = ResolvedScreen(
+            screenID: 1,
+            visibleFrame: resizedDescriptor.visibleFrame,
+            screenPosition: .top,
+            anchorPoint: nil,
+            explicitDescriptor: nil,
+            resolvedDescriptor: resizedDescriptor
+        )
+        resolver.nextReResolvedScreen = resizedScreen
+        center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        await Task.yield()
+        pumpMainRunLoop()
+        #expect(panel.frame != frameBeforeReposition)
+        #expect(resizedScreen.visibleFrame.contains(panel.frame))
+        #expect(panel.level == .modalPanel)
+
+        // 5. Cross-screen replacement updates panel level while reusing panel; stale token update is ignored.
+        let secondaryDescriptor = ScreenDescriptor(
+            id: 2,
+            frame: CGRect(x: 0, y: 0, width: 1280, height: 800),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1280, height: 775),
+            localizedName: "Secondary"
+        )
+        let secondaryScreen = ResolvedScreen(
+            screenID: 2,
+            visibleFrame: secondaryDescriptor.visibleFrame,
+            screenPosition: .top,
+            anchorPoint: nil,
+            explicitDescriptor: nil,
+            resolvedDescriptor: secondaryDescriptor
+        )
+        resolver.nextResolvedScreen = secondaryScreen
+        let crossBox = PanelSpyBox()
+        let crossHandle = toast.show(options: ToastOptions(windowLevel: .floating)) {
+            SpyContentView(box: crossBox, label: "CrossScreen")
+        }
+        pumpMainRunLoop()
+        #expect(crossBox.window === panel)
+        #expect(panel.level == .floating)
+
+        controller.updateWindowLevel(.screenSaver, token: h1.id)
+        #expect(panel.level == .floating)
+        #expect(panel.isVisible)
+
+        // 6. Reuse after explicit dismiss restores default .popUpMenu when omitted.
+        toast.dismiss(crossHandle)
+        pumpMainRunLoop()
+        #expect(!panel.isVisible)
+
+        let reuseBox = PanelSpyBox()
+        _ = toast.show(options: .default) {
+            SpyContentView(box: reuseBox, label: "Reused")
+        }
+        pumpMainRunLoop()
+        #expect(reuseBox.window === panel)
+        #expect(panel.level == .popUpMenu)
+
+        toast.dismissAll()
+        pumpMainRunLoop()
+
+        // 7. Aborted pre-commit presentation on ToastPanelController does not overwrite current panel level.
+        var commitChecks = 0
+        let aborted = controller.present(
+            AnyView(ToastBannerView(message: "Aborted", kind: .info)),
+            token: UUID(),
+            screen: secondaryScreen,
+            maxWidth: 420,
+            windowLevel: .screenSaver,
+            layoutProvider: { size, visibleFrame in
+                ToastLayoutCalculator.frame(for: .top, panelSize: size, visibleFrame: visibleFrame)
+            },
+            shouldCommit: {
+                commitChecks += 1
+                return commitChecks == 1
+            }
+        )
+        #expect(!aborted)
+        #expect(panel.level == .popUpMenu)
     }
 
     @Test("FakeToastClock handles cancellation both before and after waiter registration")
@@ -772,14 +1041,78 @@ private final class MockScreenResolver: ToastScreenResolving {
 }
 
 @MainActor
+private final class PanelSpyBox {
+    weak var window: NSWindow?
+    var buildCount = 0
+}
+
+private struct SpyContentView: View {
+    let box: PanelSpyBox
+    let label: String
+
+    init(box: PanelSpyBox, label: String) {
+        box.buildCount += 1
+        self.box = box
+        self.label = label
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label)
+            PanelSpyView(box: box)
+                .frame(width: 1, height: 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+}
+
+private struct PanelSpyView: NSViewRepresentable {
+    let box: PanelSpyBox
+
+    func makeNSView(context: Context) -> SpyNSView {
+        SpyNSView(box: box)
+    }
+
+    func updateNSView(_ nsView: SpyNSView, context: Context) {
+        if let window = nsView.window {
+            box.window = window
+        }
+    }
+
+    final class SpyNSView: NSView {
+        let box: PanelSpyBox
+
+        init(box: PanelSpyBox) {
+            self.box = box
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                box.window = window
+            }
+        }
+    }
+}
+
+@MainActor
 private final class RecordingPanelPresenter: ToastPresenting {
     var activeToken: UUID?
     var isVisible = false
     var presentCount = 0
+    var windowLevelUpdateCount = 0
     var repositionCount = 0
     var invalidateCount = 0
     var lastFrame: CGRect?
     var lastMaxWidth: CGFloat?
+    var lastWindowLevel: NSWindow.Level?
     var onMeasure: (() -> Void)?
     private var invalidateContinuations: [CheckedContinuation<(), Never>] = []
 
@@ -797,6 +1130,7 @@ private final class RecordingPanelPresenter: ToastPresenting {
         token: UUID,
         screen: ResolvedScreen,
         maxWidth: CGFloat?,
+        windowLevel: NSWindow.Level,
         layoutProvider: (CGSize, CGRect) -> CGRect,
         shouldCommit: () -> Bool
     ) -> Bool {
@@ -811,8 +1145,17 @@ private final class RecordingPanelPresenter: ToastPresenting {
         activeToken = token
         isVisible = true
         lastMaxWidth = maxWidth
+        lastWindowLevel = windowLevel
         lastFrame = layoutProvider(CGSize(width: 200, height: 44), screen.visibleFrame)
         return true
+    }
+
+    func updateWindowLevel(_ level: NSWindow.Level, token: UUID) {
+        guard token == activeToken, isVisible, lastWindowLevel != level else {
+            return
+        }
+        windowLevelUpdateCount += 1
+        lastWindowLevel = level
     }
 
     func reposition(

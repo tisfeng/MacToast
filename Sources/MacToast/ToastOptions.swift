@@ -125,7 +125,7 @@ public struct ToastHandle: Sendable, Hashable {
     }
 }
 
-/// Configuration options controlling toast placement, timing, coalescing, and sizing.
+/// Configuration options controlling toast placement, timing, coalescing, sizing, and window level.
 public struct ToastOptions {
     public static var `default`: ToastOptions {
         ToastOptions()
@@ -165,13 +165,20 @@ public struct ToastOptions {
     /// clamped to `1`. Ignored for custom SwiftUI content views.
     public var lineLimit: Int?
 
+    /// Window level used by the non-activating toast panel.
+    ///
+    /// Defaults to `.popUpMenu` so toasts remain above floating and modal panels without stealing
+    /// focus. Coalesced presentations apply the latest requested level.
+    public var windowLevel: NSWindow.Level
+
     public init(
         placement: ToastPlacement = .top,
         duration: Duration? = nil,
         coalesceKey: String? = nil,
         coalesceWindow: Duration = .milliseconds(400),
         maxWidth: CGFloat? = 420,
-        lineLimit: Int? = ToastBannerView.defaultLineLimit
+        lineLimit: Int? = ToastBannerView.defaultLineLimit,
+        windowLevel: NSWindow.Level = .popUpMenu
     ) {
         self.placement = placement
         self.duration = duration
@@ -179,5 +186,6 @@ public struct ToastOptions {
         self.coalesceWindow = coalesceWindow
         self.maxWidth = maxWidth
         self.lineLimit = lineLimit
+        self.windowLevel = windowLevel
     }
 }

@@ -12,9 +12,9 @@ struct MacToastDemoApp: App {
     var body: some Scene {
         WindowGroup("MacToast Demo") {
             DemoContentView()
-                .frame(minWidth: 600, minHeight: 460)
+                .frame(minWidth: 600, minHeight: 500)
         }
-        .defaultSize(width: 660, height: 500)
+        .defaultSize(width: 660, height: 530)
     }
 }
 
@@ -62,8 +62,31 @@ private enum DemoWidthMode: String, CaseIterable, Identifiable {
     }
 }
 
+private enum DemoWindowLevel: String, CaseIterable, Identifiable {
+    case normal = "Normal"
+    case floating = "Floating"
+    case modalPanel = "Modal Panel"
+    case popUpMenu = "Pop Up Menu"
+
+    var id: String { rawValue }
+
+    var windowLevel: NSWindow.Level {
+        switch self {
+        case .normal: .normal
+        case .floating: .floating
+        case .modalPanel: .modalPanel
+        case .popUpMenu: .popUpMenu
+        }
+    }
+
+    var label: String {
+        "\(rawValue) (\(windowLevel.rawValue))"
+    }
+}
+
 private struct DemoContentView: View {
     @State private var selectedPlacement: DemoPlacement = .top
+    @State private var selectedWindowLevel: DemoWindowLevel = .popUpMenu
     @State private var widthMode: DemoWidthMode = .standard
     @State private var note = "Type here while a delayed toast triggers to verify non-activating focus..."
     @State private var remainingSeconds: Int?
@@ -147,7 +170,7 @@ private struct DemoContentView: View {
 
                 ScreenPlacementGrid(selection: selectedPlacement) { chosen in
                     selectedPlacement = chosen
-                    Toast.show(chosen.rawValue, kind: .info, at: chosen.placement)
+                    Toast.show(chosen.rawValue, kind: .info, options: options(for: chosen.placement))
                 }
 
                 Picker("Placement", selection: $selectedPlacement) {
@@ -163,9 +186,14 @@ private struct DemoContentView: View {
     }
 
     private var bannerOptions: ToastOptions {
+        options(for: selectedPlacement.placement)
+    }
+
+    private func options(for placement: ToastPlacement) -> ToastOptions {
         ToastOptions(
-            placement: selectedPlacement.placement,
-            maxWidth: widthMode.maxWidth
+            placement: placement,
+            maxWidth: widthMode.maxWidth,
+            windowLevel: selectedWindowLevel.windowLevel
         )
     }
 
@@ -240,6 +268,24 @@ private struct DemoContentView: View {
 
                 Divider()
 
+                HStack(spacing: 8) {
+                    Text("Window Level")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Picker("Window Level", selection: $selectedWindowLevel) {
+                        ForEach(DemoWindowLevel.allCases) { item in
+                            Text(item.label).tag(item)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    .help("Target NSWindow.Level (defaults to .popUpMenu)")
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
                     Text("HUD & Focus Test")
                         .font(.subheadline.weight(.medium))
@@ -247,7 +293,13 @@ private struct DemoContentView: View {
 
                     HStack(spacing: 8) {
                         Button {
-                            Toast.show(at: .cursor, duration: .seconds(1)) {
+                            Toast.show(
+                                options: ToastOptions(
+                                    placement: .cursor,
+                                    duration: .seconds(1),
+                                    windowLevel: selectedWindowLevel.windowLevel
+                                )
+                            ) {
                                 ToastIconHUDView(systemImage: "checkmark", tint: .green)
                             }
                         } label: {
@@ -305,7 +357,7 @@ private struct DemoContentView: View {
 
     private func triggerDelayedToast() {
         delayedTask?.cancel()
-        let placement = selectedPlacement.placement
+        let options = bannerOptions
         delayedTask = Task { @MainActor in
             for secondsLeft in stride(from: 3, through: 1, by: -1) {
                 remainingSeconds = secondsLeft
@@ -318,7 +370,7 @@ private struct DemoContentView: View {
             Toast.show(
                 "Triggered while another app or text field is focused.",
                 kind: .info,
-                at: placement
+                options: options
             )
         }
     }

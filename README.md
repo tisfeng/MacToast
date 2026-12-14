@@ -91,6 +91,21 @@ Toast.show(
 Toast.show("单行状态提示", options: ToastOptions(maxWidth: nil, lineLimit: 1))
 ```
 
+### 窗口层级
+
+```swift
+// 默认使用 .popUpMenu，可悬浮于常规浮动窗口与模态面板之上
+Toast.show("已保存")
+
+// 自定义窗口层级（如仅需使用 .floating）
+Toast.show(
+    "低层级提示",
+    options: ToastOptions(windowLevel: .floating)
+)
+```
+
+默认 `windowLevel` 为 `.popUpMenu`，不会改变非激活与鼠标点击穿透行为。触发合并（`coalesceKey`）时将保留原视图与句柄，并同步更新为最新请求的窗口层级；使用较低层级时可能被更高层级的窗口遮挡。
+
 ### 手动关闭
 
 ```swift
