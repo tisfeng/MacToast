@@ -99,12 +99,9 @@ let handle = Toast.show("Working...", at: .bottom, duration: .seconds(10))
 Toast.dismiss(handle) // or Toast.dismissAll()
 ```
 
-For multi-screen targeting, coalescing repeated toasts (`coalesceKey`), scoped `Toast()` instances, and runtime details, see [Advanced Documentation](Sources/MacToast/MacToast.docc/MacToast.md).
+## Demo
 
-## Demo & Documentation
-
-- Open `MacToast.xcodeproj`, select the `MacToastDemo` scheme, and press `⌘R` to try the interactive demo app.
-- Read [Sources/MacToast/MacToast.docc/MacToast.md](Sources/MacToast/MacToast.docc/MacToast.md) for advanced options, runtime contracts, and Objective-C interop.
+Open `MacToast.xcodeproj`, select the `MacToastDemo` scheme, and press `⌘R` to try the interactive demo app.
 
 ## License
 

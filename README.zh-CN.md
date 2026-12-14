@@ -99,12 +99,9 @@ let handle = Toast.show("正在处理...", at: .bottom, duration: .seconds(10))
 Toast.dismiss(handle) // 或 Toast.dismissAll()
 ```
 
-如需多屏指定、重复提示合并（`coalesceKey`）、独立 `Toast()` 实例与运行时行为详情，请参阅 [进阶文档](Sources/MacToast/MacToast.docc/MacToast.md)。
+## 示例应用
 
-## 示例与文档
-
-- 打开 `MacToast.xcodeproj`，选择 `MacToastDemo` scheme 并按 `⌘R` 即可体验交互示例。
-- 查看 [Sources/MacToast/MacToast.docc/MacToast.md](Sources/MacToast/MacToast.docc/MacToast.md) 获取高级配置、运行时契约与 Objective-C 桥接说明。
+打开 `MacToast.xcodeproj`，选择 `MacToastDemo` scheme 并按 `⌘R` 即可体验交互示例。
 
 ## 许可证
 
