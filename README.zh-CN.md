@@ -1,10 +1,21 @@
-# MacToast
+<div align="center">
 
-[English](README.md) | 简体中文
+# MacToast
 
 面向 macOS 13+ 的轻量级零依赖 SwiftUI + 非激活 `NSPanel` 悬浮提示（Toast / HUD）组件库。
 
-<img src="docs/assets/demo.gif" width="756" alt="MacToast Demo" />
+[![macOS](https://img.shields.io/badge/macOS-13%2B-blue?style=flat-square)](https://developer.apple.com/macos/)
+[![Swift](https://img.shields.io/badge/Swift-6.0-orange?style=flat-square)](https://swift.org)
+[![SPM](https://img.shields.io/badge/SPM-compatible-brightgreen?style=flat-square)](https://swift.org/package-manager/)
+[![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
+
+[English](README.md) | 简体中文
+
+<br />
+
+<img src="docs/assets/demo.gif" width="760" alt="MacToast Demo" />
+
+</div>
 
 ## 特性
 

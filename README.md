@@ -1,10 +1,21 @@
-# MacToast
+<div align="center">
 
-English | [简体中文](README.zh-CN.md)
+# MacToast
 
 A lightweight, zero-dependency SwiftUI + non-activating `NSPanel` floating toast and HUD library for macOS 13+.
 
-<img src="docs/assets/demo.gif" width="756" alt="MacToast Demo" />
+[![macOS](https://img.shields.io/badge/macOS-13%2B-blue?style=flat-square)](https://developer.apple.com/macos/)
+[![Swift](https://img.shields.io/badge/Swift-6.0-orange?style=flat-square)](https://swift.org)
+[![SPM](https://img.shields.io/badge/SPM-compatible-brightgreen?style=flat-square)](https://swift.org/package-manager/)
+[![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
+
+English | [简体中文](README.zh-CN.md)
+
+<br />
+
+<img src="docs/assets/demo.gif" width="760" alt="MacToast Demo" />
+
+</div>
 
 ## Features
 
