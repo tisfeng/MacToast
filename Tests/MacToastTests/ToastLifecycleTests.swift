@@ -18,120 +18,141 @@ struct ToastLifecycleTests {
     }
 
     @Test("Coalesces identical key on same screen within window and bypasses at or past window boundary")
-    func coalescingBehavior() {
+    func coalescingBehavior() throws {
         var state = ToastLifecycleState()
         let start = ContinuousClock.now
+        let window: Duration = .milliseconds(400)
 
-        let first = state.beginPresentation(
+        let first = state.commitPresentation(
             coalesceKey: "banner:ok",
-            coalesceWindow: .milliseconds(400),
             screenID: 1,
+            screenPosition: .top,
             anchorPoint: nil,
             now: start,
+            deadline: start.advanced(by: .seconds(2)),
             onDismiss: nil
         )
-        guard case let .presented(firstHandle, _) = first else {
-            Issue.record("Expected initial presentation")
-            return
-        }
 
-        let second = state.beginPresentation(
+        let secondNow = start + .milliseconds(200)
+        let coalescedResult = state.coalesceIfEligible(
             coalesceKey: "banner:ok",
-            coalesceWindow: .milliseconds(400),
+            coalesceWindow: window,
             screenID: 1,
+            screenPosition: .top,
             anchorPoint: nil,
-            now: start + .milliseconds(200),
-            onDismiss: nil
+            hasDismissHandler: false,
+            now: secondNow,
+            deadline: secondNow.advanced(by: .seconds(2))
         )
-        if case let .coalesced(coalescedHandle) = second {
-            #expect(coalescedHandle == firstHandle)
-        } else {
-            Issue.record("Expected coalesced handle on same screen within window")
-        }
+        let coalesced = try #require(coalescedResult)
+        #expect(coalesced.handle == first.handle)
+        #expect(coalesced.timerGeneration > first.timerGeneration)
+        #expect(coalesced.deadline == secondNow.advanced(by: .seconds(2)))
 
-        let atBoundary = state.beginPresentation(
+        let boundaryNow = start + window
+        let atBoundary = state.coalesceIfEligible(
             coalesceKey: "banner:ok",
-            coalesceWindow: .milliseconds(400),
+            coalesceWindow: window,
             screenID: 1,
+            screenPosition: .top,
             anchorPoint: nil,
-            now: start + .milliseconds(400),
+            hasDismissHandler: false,
+            now: boundaryNow,
+            deadline: boundaryNow.advanced(by: .seconds(2))
+        )
+        #expect(atBoundary == nil)
+
+        let boundaryCommit = state.commitPresentation(
+            coalesceKey: "banner:ok",
+            screenID: 1,
+            screenPosition: .top,
+            anchorPoint: nil,
+            now: boundaryNow,
+            deadline: boundaryNow.advanced(by: .seconds(2)),
             onDismiss: nil
         )
-        if case let .presented(boundaryHandle, _) = atBoundary {
-            #expect(boundaryHandle != firstHandle)
-        } else {
-            Issue.record("Expected fresh presentation when elapsed == coalesceWindow")
-        }
+        #expect(boundaryCommit.handle != first.handle)
 
-        let crossScreen = state.beginPresentation(
+        let crossScreenNow = boundaryNow + .milliseconds(50)
+        let crossScreen = state.coalesceIfEligible(
             coalesceKey: "banner:ok",
-            coalesceWindow: .milliseconds(400),
+            coalesceWindow: window,
             screenID: 2,
+            screenPosition: .top,
             anchorPoint: nil,
-            now: start + .milliseconds(450),
+            hasDismissHandler: false,
+            now: crossScreenNow,
+            deadline: crossScreenNow.advanced(by: .seconds(2))
+        )
+        #expect(crossScreen == nil)
+
+        let crossScreenCommit = state.commitPresentation(
+            coalesceKey: "banner:ok",
+            screenID: 2,
+            screenPosition: .top,
+            anchorPoint: nil,
+            now: crossScreenNow,
+            deadline: crossScreenNow.advanced(by: .seconds(2)),
             onDismiss: nil
         )
-        if case let .presented(newHandle, _) = crossScreen {
-            #expect(newHandle != firstHandle)
-        } else {
-            Issue.record("Expected new presentation on different screen")
-        }
+        #expect(crossScreenCommit.handle != boundaryCommit.handle)
 
-        let crossPosition = state.beginPresentation(
+        let crossPositionNow = crossScreenNow + .milliseconds(50)
+        let crossPosition = state.coalesceIfEligible(
             coalesceKey: "banner:ok",
-            coalesceWindow: .milliseconds(400),
+            coalesceWindow: window,
             screenID: 2,
             screenPosition: .bottomRight,
             anchorPoint: nil,
-            now: start + .milliseconds(500),
-            onDismiss: nil
+            hasDismissHandler: false,
+            now: crossPositionNow,
+            deadline: crossPositionNow.advanced(by: .seconds(2))
         )
-        if case let .presented(cornerHandle, _) = crossPosition {
-            #expect(cornerHandle != firstHandle)
-        } else {
-            Issue.record("Expected new presentation when placement position differs")
-        }
+        #expect(crossPosition == nil)
     }
 
     @Test("Coalesces near-anchor HUD only within 4pt threshold")
-    func nearAnchorThreshold() {
+    func nearAnchorThreshold() throws {
         var state = ToastLifecycleState()
         let start = ContinuousClock.now
+        let window: Duration = .milliseconds(400)
 
-        _ = state.beginPresentation(
+        let initial = state.commitPresentation(
             coalesceKey: "copied",
-            coalesceWindow: .milliseconds(400),
             screenID: 1,
+            screenPosition: nil,
             anchorPoint: CGPoint(x: 100, y: 100),
             now: start,
+            deadline: start.advanced(by: .seconds(2)),
             onDismiss: nil
         )
 
-        let closeRepeat = state.beginPresentation(
+        let closeNow = start + .milliseconds(100)
+        let closeResult = state.coalesceIfEligible(
             coalesceKey: "copied",
-            coalesceWindow: .milliseconds(400),
+            coalesceWindow: window,
             screenID: 1,
+            screenPosition: nil,
             anchorPoint: CGPoint(x: 102, y: 102),
-            now: start + .milliseconds(100),
-            onDismiss: nil
+            hasDismissHandler: false,
+            now: closeNow,
+            deadline: closeNow.advanced(by: .seconds(2))
         )
-        guard case .coalesced = closeRepeat else {
-            Issue.record("Expected near-anchor repeat <= 4pt to coalesce")
-            return
-        }
+        let closeRepeat = try #require(closeResult)
+        #expect(closeRepeat.handle == initial.handle)
 
-        let movedRepeat = state.beginPresentation(
+        let movedNow = start + .milliseconds(150)
+        let movedRepeat = state.coalesceIfEligible(
             coalesceKey: "copied",
-            coalesceWindow: .milliseconds(400),
+            coalesceWindow: window,
             screenID: 1,
+            screenPosition: nil,
             anchorPoint: CGPoint(x: 120, y: 100),
-            now: start + .milliseconds(150),
-            onDismiss: nil
+            hasDismissHandler: false,
+            now: movedNow,
+            deadline: movedNow.advanced(by: .seconds(2))
         )
-        guard case .presented = movedRepeat else {
-            Issue.record("Expected moved anchor > 4pt to present fresh toast")
-            return
-        }
+        #expect(movedRepeat == nil)
     }
 
     @Test("Handles replacement, timer generation mismatch, dismissAll, and explicit dismiss once")

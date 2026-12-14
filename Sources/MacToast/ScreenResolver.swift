@@ -48,10 +48,6 @@ struct ResolvedScreen: Equatable, Sendable {
     let anchorPoint: CGPoint?
     let explicitDescriptor: ScreenDescriptor?
     let resolvedDescriptor: ScreenDescriptor
-
-    var isAnchored: Bool {
-        anchorPoint != nil
-    }
 }
 
 /// Resolves the target screen and optional anchor point for a `ToastPlacement`.
@@ -65,10 +61,6 @@ enum ScreenResolver {
 
     static func screenIdentifier(for screen: NSScreen) -> UInt32? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-    }
-
-    static func isSameScreen(_ lhs: NSScreen, _ rhs: NSScreen) -> Bool {
-        ScreenDescriptor(screen: lhs).matches(ScreenDescriptor(screen: rhs))
     }
 
     static func resolve(for placement: ToastPlacement) -> ResolvedScreen? {

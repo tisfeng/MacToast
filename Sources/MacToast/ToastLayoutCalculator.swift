@@ -152,21 +152,6 @@ enum ToastLayoutCalculator {
         )
     }
 
-    /// Computes a top-centered panel origin inside `visibleFrame`, below the menu bar and notch.
-    static func topOrigin(
-        panelSize: CGSize,
-        visibleFrame: CGRect,
-        topInset: CGFloat = 16,
-        horizontalMargin: CGFloat = 16
-    ) -> CGPoint {
-        topFrame(
-            panelSize: panelSize,
-            visibleFrame: visibleFrame,
-            topInset: topInset,
-            horizontalMargin: horizontalMargin
-        ).origin
-    }
-
     /// Computes a near-anchor panel frame flipped and completely contained within `visibleFrame`.
     static func nearFrame(
         panelSize: CGSize,
@@ -211,23 +196,6 @@ enum ToastLayoutCalculator {
             y: clampCoordinate(originY, min: minY, max: maxY, fallback: visibleFrame.minY)
         )
         return CGRect(origin: origin, size: safeSize)
-    }
-
-    /// Computes a panel origin near `anchorPoint`, flipping and clamping within `visibleFrame`.
-    static func nearOrigin(
-        panelSize: CGSize,
-        anchorPoint: CGPoint,
-        visibleFrame: CGRect,
-        offset: CGVector = CGVector(dx: 14, dy: 14),
-        edgeInset: CGFloat = 12
-    ) -> CGPoint {
-        nearFrame(
-            panelSize: panelSize,
-            anchorPoint: anchorPoint,
-            visibleFrame: visibleFrame,
-            offset: offset,
-            edgeInset: edgeInset
-        ).origin
     }
 
     private static func clampedPanelSize(_ panelSize: CGSize, within visibleFrame: CGRect) -> CGSize {

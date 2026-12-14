@@ -309,21 +309,12 @@ public final class Toast {
         }
 
         let candidateHandle = ToastHandle()
-        let screenPosition = resolution.screenPosition
-        let anchorPoint = resolution.anchorPoint
         let presented = panelPresenter.present(
             builtView,
             token: candidateHandle.id,
             screen: resolution,
             maxWidth: options.maxWidth,
-            layoutProvider: { size, visibleFrame in
-                Self.layoutFrame(
-                    panelSize: size,
-                    visibleFrame: visibleFrame,
-                    screenPosition: screenPosition,
-                    anchorPoint: anchorPoint
-                )
-            },
+            layoutProvider: Self.layoutProvider(for: resolution),
             shouldCommit: { [weak self] in
                 self?.presentationGeneration == expectedGeneration
             }
@@ -385,24 +376,23 @@ public final class Toast {
 
     // MARK: - Private Helpers
 
-    private static func layoutFrame(
-        panelSize: CGSize,
-        visibleFrame: CGRect,
-        screenPosition: ToastScreenPosition?,
-        anchorPoint: CGPoint?
-    ) -> CGRect {
-        if let anchorPoint {
-            ToastLayoutCalculator.nearFrame(
-                panelSize: panelSize,
-                anchorPoint: anchorPoint,
-                visibleFrame: visibleFrame
-            )
-        } else {
-            ToastLayoutCalculator.frame(
-                for: screenPosition ?? .top,
-                panelSize: panelSize,
-                visibleFrame: visibleFrame
-            )
+    private static func layoutProvider(for screen: ResolvedScreen) -> (CGSize, CGRect) -> CGRect {
+        let screenPosition = screen.screenPosition
+        let anchorPoint = screen.anchorPoint
+        return { size, visibleFrame in
+            if let anchorPoint {
+                ToastLayoutCalculator.nearFrame(
+                    panelSize: size,
+                    anchorPoint: anchorPoint,
+                    visibleFrame: visibleFrame
+                )
+            } else {
+                ToastLayoutCalculator.frame(
+                    for: screenPosition ?? .top,
+                    panelSize: size,
+                    visibleFrame: visibleFrame
+                )
+            }
         }
     }
 
@@ -484,20 +474,11 @@ public final class Toast {
             anchorPoint: updatedScreen.anchorPoint
         )
 
-        let screenPosition = updatedScreen.screenPosition
-        let anchorPoint = updatedScreen.anchorPoint
         _ = panelPresenter.reposition(
             token: active.handle.id,
             screen: updatedScreen,
             maxWidth: activeMaxWidth,
-            layoutProvider: { size, visibleFrame in
-                Self.layoutFrame(
-                    panelSize: size,
-                    visibleFrame: visibleFrame,
-                    screenPosition: screenPosition,
-                    anchorPoint: anchorPoint
-                )
-            }
+            layoutProvider: Self.layoutProvider(for: updatedScreen)
         )
     }
 }
@@ -526,11 +507,6 @@ struct ToastLifecycleState {
         let handle: ToastHandle
         let timerGeneration: UInt64
         let replacedOnDismiss: (@MainActor (ToastDismissReason) -> Void)?
-    }
-
-    enum BeginResult {
-        case coalesced(ToastHandle)
-        case presented(newHandle: ToastHandle, replacedOnDismiss: (@MainActor (ToastDismissReason) -> Void)?)
     }
 
     static let minimumDuration: Duration = .milliseconds(500)
@@ -608,41 +584,6 @@ struct ToastLifecycleState {
         )
     }
 
-    mutating func beginPresentation(
-        coalesceKey: String?,
-        coalesceWindow: Duration,
-        screenID: UInt32?,
-        screenPosition: ToastScreenPosition? = .top,
-        anchorPoint: CGPoint?,
-        now: ContinuousClock.Instant,
-        onDismiss: (@MainActor (ToastDismissReason) -> Void)?
-    ) -> BeginResult {
-        let defaultDeadline = now.advanced(by: .seconds(2))
-        if let coalesced = coalesceIfEligible(
-            coalesceKey: coalesceKey,
-            coalesceWindow: coalesceWindow,
-            screenID: screenID,
-            screenPosition: screenPosition,
-            anchorPoint: anchorPoint,
-            hasDismissHandler: onDismiss != nil,
-            now: now,
-            deadline: defaultDeadline
-        ) {
-            return .coalesced(coalesced.handle)
-        }
-
-        let committed = commitPresentation(
-            coalesceKey: coalesceKey,
-            screenID: screenID,
-            screenPosition: screenPosition,
-            anchorPoint: anchorPoint,
-            now: now,
-            deadline: defaultDeadline,
-            onDismiss: onDismiss
-        )
-        return .presented(newHandle: committed.handle, replacedOnDismiss: committed.replacedOnDismiss)
-    }
-
     mutating func updateActiveScreen(
         handle: ToastHandle,
         screenID: UInt32?,
@@ -664,11 +605,10 @@ struct ToastLifecycleState {
         return current
     }
 
-    mutating func finishTimeout(handle: ToastHandle, timerGeneration: UInt64? = nil) -> ActivePresentation? {
-        guard let current = active, current.handle == handle else {
-            return nil
-        }
-        if let timerGeneration, current.timerGeneration != timerGeneration {
+    mutating func finishTimeout(handle: ToastHandle, timerGeneration: UInt64) -> ActivePresentation? {
+        guard let current = active,
+              current.handle == handle,
+              current.timerGeneration == timerGeneration else {
             return nil
         }
         active = nil
