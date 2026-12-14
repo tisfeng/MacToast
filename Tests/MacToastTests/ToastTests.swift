@@ -232,7 +232,7 @@ struct ToastTests {
     }
 
     @Test("Repositions or dismisses active toast on screen parameter change notifications")
-    func screenParameterChangeHandling() async {
+    func screenParameterChangeHandling() async throws {
         let clock = FakeToastClock()
         let presenter = RecordingPanelPresenter()
         let resolver = MockScreenResolver()
@@ -261,7 +261,8 @@ struct ToastTests {
         await Task.yield()
 
         #expect(presenter.repositionCount == 1)
-        #expect(presenter.lastFrame?.maxY ?? 0 <= resized.visibleFrame.maxY)
+        let repositionedFrame = try #require(presenter.lastFrame)
+        #expect(resized.visibleFrame.contains(repositionedFrame))
         #expect(presenter.isVisible)
 
         resolver.nextReResolvedScreen = nil
@@ -274,11 +275,13 @@ struct ToastTests {
 
     @Test("Supports static convenience API via Toast.shared")
     func staticConvenienceAPI() {
-        let handle = Toast.show("   ")
+        var reasons: [ToastDismissReason] = []
+        let handle = Toast.show("   ", onDismiss: { reasons.append($0) })
         Toast.dismiss(handle)
-        let emptyAtCorner = Toast.show("   ", kind: .info, at: .topRight)
+        let emptyAtCorner = Toast.show("   ", kind: .info, at: .topRight, onDismiss: { reasons.append($0) })
         Toast.dismiss(emptyAtCorner)
         Toast.dismissAll()
+        #expect(reasons == [.dismissed, .dismissed])
     }
 
     @Test("Presents banner and custom views at explicit screen positions with at: convenience API")
@@ -531,22 +534,58 @@ struct ToastTests {
         controller.invalidate()
         try? await Task.sleep(for: .milliseconds(30))
     }
+
+    @Test("FakeToastClock handles cancellation both before and after waiter registration")
+    func fakeClockCancellationBeforeAndAfterRegistration() async {
+        let clock = FakeToastClock()
+
+        // Case 1: Task is already cancelled before calling sleep.
+        let preCancelledTask = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                try await clock.sleep(until: clock.now.advanced(by: .seconds(10)))
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                return false
+            }
+        }
+        #expect(await preCancelledTask.value)
+        #expect(clock.activeWaiterCount == 0)
+
+        // Case 2: Task is cancelled after registering a waiter.
+        let activeTask = Task {
+            do {
+                try await clock.sleep(until: clock.now.advanced(by: .seconds(10)))
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                return false
+            }
+        }
+        await clock.waitUntilScheduledCount(2)
+        #expect(clock.activeWaiterCount == 1)
+        activeTask.cancel()
+        #expect(await activeTask.value)
+        #expect(clock.activeWaiterCount == 0)
+    }
 }
 
 // MARK: - Test Doubles
 
 private final class FakeToastClock: ToastClock {
-    private struct Waiter {
-        let id: UUID
-        let deadline: ContinuousClock.Instant
-        let continuation: CheckedContinuation<(), any Error>
+    private enum WaiterSlot {
+        case cancelledBeforeRegister
+        case waiting(deadline: ContinuousClock.Instant, continuation: CheckedContinuation<(), any Error>)
     }
 
     private struct State: Sendable {
         var now: ContinuousClock.Instant = .now
         var lastDeadline: ContinuousClock.Instant?
         var scheduledCount = 0
-        var waiters: [Waiter] = []
+        var slots: [UUID: WaiterSlot] = [:]
         var scheduledWaiters: [(target: Int, continuation: CheckedContinuation<(), Never>)] = []
     }
 
@@ -561,7 +600,13 @@ private final class FakeToastClock: ToastClock {
     }
 
     var activeWaiterCount: Int {
-        lock.withLock { $0.waiters.count }
+        lock.withLock { state in
+            state.slots.values.reduce(into: 0) { count, slot in
+                if case .waiting = slot {
+                    count += 1
+                }
+            }
+        }
     }
 
     func waitUntilScheduledCount(_ target: Int) async {
@@ -584,6 +629,7 @@ private final class FakeToastClock: ToastClock {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 enum Action {
+                    case cancelImmediately
                     case resumeImmediately
                     case suspended
                 }
@@ -598,25 +644,41 @@ private final class FakeToastClock: ToastClock {
                         }
                         return false
                     }
+                    if case .cancelledBeforeRegister = state.slots.removeValue(forKey: id) {
+                        return (.cancelImmediately, ready)
+                    }
+                    if Task.isCancelled {
+                        return (.cancelImmediately, ready)
+                    }
                     if deadline <= state.now {
                         return (.resumeImmediately, ready)
                     }
-                    state.waiters.append(Waiter(id: id, deadline: deadline, continuation: continuation))
+                    state.slots[id] = .waiting(deadline: deadline, continuation: continuation)
                     return (.suspended, ready)
                 }
                 for readyWaiter in readyWaiters {
                     readyWaiter.resume()
                 }
-                if case .resumeImmediately = action {
+                switch action {
+                case .cancelImmediately:
+                    continuation.resume(throwing: CancellationError())
+                case .resumeImmediately:
                     continuation.resume()
+                case .suspended:
+                    break
                 }
             }
         } onCancel: {
             let cancelled = lock.withLock { state -> CheckedContinuation<(), any Error>? in
-                guard let idx = state.waiters.firstIndex(where: { $0.id == id }) else {
+                switch state.slots.removeValue(forKey: id) {
+                case let .waiting(_, continuation):
+                    return continuation
+                case .cancelledBeforeRegister:
+                    return nil
+                case nil:
+                    state.slots[id] = .cancelledBeforeRegister
                     return nil
                 }
-                return state.waiters.remove(at: idx).continuation
             }
             cancelled?.resume(throwing: CancellationError())
         }
@@ -627,12 +689,15 @@ private final class FakeToastClock: ToastClock {
         let due = lock.withLock { state -> [CheckedContinuation<(), any Error>] in
             state.now = state.now.advanced(by: duration)
             var ready: [CheckedContinuation<(), any Error>] = []
-            state.waiters.removeAll { waiter in
-                if waiter.deadline <= state.now {
-                    ready.append(waiter.continuation)
-                    return true
+            var dueIDs: [UUID] = []
+            for (id, slot) in state.slots {
+                if case let .waiting(deadline, continuation) = slot, deadline <= state.now {
+                    ready.append(continuation)
+                    dueIDs.append(id)
                 }
-                return false
+            }
+            for id in dueIDs {
+                state.slots.removeValue(forKey: id)
             }
             return ready
         }

@@ -21,7 +21,7 @@ jobs:
         run: swift build -Xswiftc -warnings-as-errors
 
       - name: Run MacToast tests
-        run: swift test
+        run: swift test -Xswiftc -warnings-as-errors
 
       - name: Build MacToast (release)
         run: swift build -c release

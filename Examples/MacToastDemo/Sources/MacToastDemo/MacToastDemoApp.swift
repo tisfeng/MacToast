@@ -89,6 +89,7 @@ private struct DemoContentView: View {
         .onDisappear {
             delayedTask?.cancel()
             delayedTask = nil
+            remainingSeconds = nil
         }
     }
 
@@ -310,7 +311,6 @@ private struct DemoContentView: View {
                 remainingSeconds = secondsLeft
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else {
-                    remainingSeconds = nil
                     return
                 }
             }
