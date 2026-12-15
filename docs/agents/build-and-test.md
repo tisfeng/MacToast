@@ -34,10 +34,11 @@ xcodebuild -project MacToast.xcodeproj -scheme MacToastDemo \
 
 ## 测试约定
 
-- **测试框架与定位**：沿用 Swift Testing（`@Suite`、`@Test`、`@testable import MacToast`），按行为或模块组织测试。核心回归优先覆盖屏幕解析、9 宫格及边界布局钳制、生命周期与重入防护、`ContinuousClock` 截止时间、`deinit` 清理及视图尺寸测量。
-- **测试服从生产设计**：不为了保留旧测试而在生产代码中维持冗余抽象；避免仅测常量或琐碎 getter 的凑数测试。
-- **内部注入边界**：允许复用 [`Toast.swift`](../../Sources/MacToast/Toast.swift) 既有的实例级内部注入（`ToastClock`、`ToastScreenResolving`、`ToastPresenting`、`NotificationCenter`），测试替身留在 `MacToastTests` 内；新增注入须对应明确的系统边界和真实回归，保持 `internal` 可见性。严禁新增测试专用公开 API、全局开关、运行时方法替换或私有反射。
-- **临时测试清理**：确需临时测试核对局部边界时，无论通过、失败还是中止，验证结束即彻底删除，交付前确认源码与测试目录零残留。
+- **测试框架与定位**：沿用 Swift Testing（`@Suite`、`@Test`、`@testable import MacToast`），按行为或模块组织，优先通过真实入口（含 `ToastPanelController` 与真实 `NSPanel`）验证核心契约。
+- **测试服从生产设计**：测试是次要且应谨慎精简的；绝不为了保留旧测试而在生产代码中维持冗余抽象、协调层或过渡封装；重构精简生产设计时同步精简、改写或删除不再适用的旧测试。
+- **长期测试准入与精简**：仅针对核心状态机、屏幕解析、边界布局钳制、并发/重入防护、截止时间与高风险回归（如面板复用状态恢复）新增或扩充长期用例（同时约束新建测试文件与向已有 `@Suite` 塞用例）。同类面板或配置项优先合并到既有生命周期用例中一并断言，避免按属性逐一复制整套模板测试；简单透传、默认参数胶水、UI 局部样式及仅测常量/琐碎 getter 的低价值测试一律不长期入库。
+- **内部注入与测试替身边界**：仅允许复用 [`Toast.swift`](../../Sources/MacToast/Toast.swift) 既有的轻量内部注入（`ToastClock`、`ToastScreenResolving`、`ToastPresenting`、`NotificationCenter`），测试替身留在 `MacToastTests` 内。禁止为测试在生产代码中新增专用公开 API、测试 hook/分支或放宽访问权限，也禁止在单测中引入重型 mock/fake 基础设施、运行时方法替换或私有反射；新增内部注入须对应明确的系统边界与真实回归。
+- **一次性临时测试与强制清理**：简单改动或 UI 边界确需自动核对时，优先使用一次性临时测试（仓库外验证，或接入测试目录时命名为 `*TempTests.swift` / `*TemporaryTests.swift` 或标注 `// TEMPORARY TEST`）；**无论通过、失败还是中止，验证结束即彻底删除**，交付前确认源码与测试目录零残留。
 
 <a id="界面验证与截图"></a>
 
