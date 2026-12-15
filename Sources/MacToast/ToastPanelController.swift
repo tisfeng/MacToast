@@ -39,6 +39,7 @@ final class ToastPanelController: ToastPresenting {
         screen: ResolvedScreen,
         maxWidth: CGFloat?,
         windowLevel: NSWindow.Level,
+        hasShadow: Bool,
         layoutProvider: (CGSize, CGRect) -> CGRect,
         shouldCommit: () -> Bool
     ) -> Bool {
@@ -95,7 +96,9 @@ final class ToastPanelController: ToastPresenting {
             ? measuredTargetFrame
             : initialTargetFrame
 
+        let shadowChanged = panel.hasShadow != hasShadow
         panel.level = windowLevel
+        panel.hasShadow = hasShadow
 
         if reduceMotion {
             applyPanelFrameImmediately(targetFrame, display: false)
@@ -113,6 +116,9 @@ final class ToastPanelController: ToastPresenting {
             applyPanelFrameImmediately(targetFrame, display: false)
             hostingController.view.frame = containerView.bounds
             panel.orderFrontRegardless()
+            if shadowChanged && hasShadow {
+                panel.displayIfNeeded()
+            }
             panel.invalidateShadow()
 
             NSAnimationContext.runAnimationGroup { context in
@@ -147,6 +153,9 @@ final class ToastPanelController: ToastPresenting {
         applyPanelFrameImmediately(startFrame, display: false)
         hostingController.view.frame = containerView.bounds
         panel.orderFrontRegardless()
+        if shadowChanged {
+            panel.invalidateShadow()
+        }
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
@@ -169,6 +178,16 @@ final class ToastPanelController: ToastPresenting {
         panel.level = level
         if panel.isVisible {
             panel.orderFrontRegardless()
+        }
+    }
+
+    func updateHasShadow(_ hasShadow: Bool, token: UUID) {
+        guard activeToken == token, panel.hasShadow != hasShadow else {
+            return
+        }
+        panel.hasShadow = hasShadow
+        if panel.isVisible {
+            panel.invalidateShadow()
         }
     }
 

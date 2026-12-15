@@ -64,9 +64,16 @@ Toast.show("导出完成", kind: .success, at: .topRight, duration: .seconds(3))
 ### 图标 HUD 与自定义视图
 
 ```swift
-// 鼠标附近显示紧凑图标 HUD
+// 鼠标附近显示默认图标 HUD（40×40 pt）
 Toast.show(at: .cursor, duration: .seconds(1)) {
     ToastIconHUDView(systemImage: "checkmark")
+}
+
+// 轻量无阴影紧凑 HUD（26×26 pt）
+Toast.show(
+    options: ToastOptions(placement: .cursor, duration: .seconds(1), hasShadow: false)
+) {
+    ToastIconHUDView(systemImage: "checkmark", size: .compact)
 }
 
 // 任意自定义 SwiftUI 视图
@@ -77,6 +84,8 @@ Toast.show(at: .bottom, duration: .seconds(2)) {
         .background(.regularMaterial, in: Capsule())
 }
 ```
+
+`ToastIconHUDView` 支持 `.regular`（默认 `40×40 pt`）与 `.compact`（`26×26 pt`）两种尺寸档位。
 
 ### 宽度与行数控制
 
@@ -105,6 +114,22 @@ Toast.show(
 ```
 
 默认 `windowLevel` 为 `.popUpMenu`，不会改变非激活与鼠标点击穿透行为。触发合并（`coalesceKey`）时将保留原视图与句柄，并同步更新为最新请求的窗口层级；使用较低层级时可能被更高层级的窗口遮挡。
+
+### 面板阴影
+
+```swift
+// 默认开启系统窗口阴影（hasShadow: true）
+Toast.show("已保存")
+
+// 关闭系统阴影（适合紧凑 HUD 或极简悬浮提示）
+Toast.show(
+    options: ToastOptions(placement: .cursor, duration: .seconds(1), hasShadow: false)
+) {
+    ToastIconHUDView(systemImage: "checkmark", size: .compact)
+}
+```
+
+`hasShadow` 默认为 `true`。复用面板或触发合并（`coalesceKey`）时会自动同步并刷新最新请求的阴影状态。
 
 ### 手动关闭
 

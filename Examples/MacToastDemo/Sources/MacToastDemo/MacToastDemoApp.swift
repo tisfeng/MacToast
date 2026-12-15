@@ -12,9 +12,9 @@ struct MacToastDemoApp: App {
     var body: some Scene {
         WindowGroup("MacToast Demo") {
             DemoContentView()
-                .frame(minWidth: 600, minHeight: 500)
+                .frame(minWidth: 600, minHeight: 600)
         }
-        .defaultSize(width: 660, height: 530)
+        .defaultSize(width: 660, height: 630)
     }
 }
 
@@ -87,6 +87,7 @@ private enum DemoWindowLevel: String, CaseIterable, Identifiable {
 private struct DemoContentView: View {
     @State private var selectedPlacement: DemoPlacement = .top
     @State private var selectedWindowLevel: DemoWindowLevel = .popUpMenu
+    @State private var hasShadow = true
     @State private var widthMode: DemoWidthMode = .standard
     @State private var note = "Type here while a delayed toast triggers to verify non-activating focus..."
     @State private var remainingSeconds: Int?
@@ -193,7 +194,8 @@ private struct DemoContentView: View {
         ToastOptions(
             placement: placement,
             maxWidth: widthMode.maxWidth,
-            windowLevel: selectedWindowLevel.windowLevel
+            windowLevel: selectedWindowLevel.windowLevel,
+            hasShadow: hasShadow
         )
     }
 
@@ -286,6 +288,20 @@ private struct DemoContentView: View {
                     .help("Target NSWindow.Level (defaults to .popUpMenu)")
                 }
 
+                HStack(spacing: 8) {
+                    Text("Panel Shadow")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Toggle("Panel Shadow", isOn: $hasShadow)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .help("Show system drop shadow around banners and regular HUDs (defaults to true)")
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
                     Text("HUD & Focus Test")
                         .font(.subheadline.weight(.medium))
@@ -297,30 +313,51 @@ private struct DemoContentView: View {
                                 options: ToastOptions(
                                     placement: .cursor,
                                     duration: .seconds(1),
-                                    windowLevel: selectedWindowLevel.windowLevel
+                                    windowLevel: selectedWindowLevel.windowLevel,
+                                    hasShadow: hasShadow
                                 )
                             ) {
                                 ToastIconHUDView(systemImage: "checkmark", tint: .green)
                             }
                         } label: {
-                            Label("Cursor HUD", systemImage: "cursorarrow.click.2")
+                            Label("Regular HUD", systemImage: "cursorarrow.click.2")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.regular)
+                        .help("40×40 pt regular icon HUD near cursor")
 
                         Button {
-                            triggerDelayedToast()
+                            Toast.show(
+                                options: ToastOptions(
+                                    placement: .cursor,
+                                    duration: .seconds(1),
+                                    windowLevel: selectedWindowLevel.windowLevel,
+                                    hasShadow: false
+                                )
+                            ) {
+                                ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .compact)
+                            }
                         } label: {
-                            Label(
-                                remainingSeconds.map { "Firing in \($0)s…" } ?? "Delayed (3s)",
-                                systemImage: "timer"
-                            )
-                            .frame(maxWidth: .infinity)
+                            Label("Compact HUD", systemImage: "checkmark.square")
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.regular)
+                        .help("26×26 pt compact icon HUD near cursor with hasShadow: false")
                     }
+
+                    Button {
+                        triggerDelayedToast()
+                    } label: {
+                        Label(
+                            remainingSeconds.map { "Firing in \($0)s…" } ?? "Delayed (3s)",
+                            systemImage: "timer"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
                 }
             }
         }
@@ -342,7 +379,7 @@ private struct DemoContentView: View {
                     .font(.body)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .frame(minHeight: 110, maxHeight: .infinity)
+                    .frame(minHeight: 96, maxHeight: .infinity)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(Color(nsColor: .textBackgroundColor))

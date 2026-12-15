@@ -49,32 +49,70 @@ public struct ToastBannerView: View {
     }
 }
 
+/// Visual size preset for ``ToastIconHUDView``.
+public enum ToastIconHUDSize: Sendable, Hashable {
+    /// Standard 40 × 40 pt icon HUD.
+    case regular
+    /// Compact 26 × 26 pt icon HUD for low-profile feedback near the cursor.
+    case compact
+
+    var dimension: CGFloat {
+        switch self {
+        case .regular: 40
+        case .compact: 26
+        }
+    }
+
+    var iconFont: Font {
+        switch self {
+        case .regular: .system(size: 18, weight: .bold)
+        case .compact: .system(size: 12, weight: .semibold)
+        }
+    }
+
+    var cornerRadius: CGFloat {
+        switch self {
+        case .regular: 10
+        case .compact: 6
+        }
+    }
+
+    var borderOpacity: Double {
+        switch self {
+        case .regular: 0.12
+        case .compact: 0.08
+        }
+    }
+}
+
 /// Compact rounded square HUD view displaying a single SF Symbol icon.
 public struct ToastIconHUDView: View {
     private let systemImage: String
     private let tint: Color
+    private let size: ToastIconHUDSize
 
     public init(
         systemImage: String,
-        tint: Color = .green
+        tint: Color = .green,
+        size: ToastIconHUDSize = .regular
     ) {
         self.systemImage = systemImage
         self.tint = tint
+        self.size = size
     }
 
     public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
         Image(systemName: systemImage)
-            .font(.system(size: 18, weight: .bold))
+            .font(size.iconFont)
             .foregroundStyle(tint)
-            .frame(width: 40, height: 40)
+            .frame(width: size.dimension, height: size.dimension)
             .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.regularMaterial)
+                shape.fill(.regularMaterial)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                shape.strokeBorder(Color.primary.opacity(size.borderOpacity), lineWidth: 0.5)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(shape)
     }
 }

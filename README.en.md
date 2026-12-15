@@ -64,9 +64,16 @@ Available placements: `.topLeft`, `.top`, `.topRight`, `.left`, `.center`, `.rig
 ### Icon HUD & Custom View
 
 ```swift
-// Compact icon HUD near the mouse cursor
+// Default icon HUD near the mouse cursor (40×40 pt)
 Toast.show(at: .cursor, duration: .seconds(1)) {
     ToastIconHUDView(systemImage: "checkmark")
+}
+
+// Lightweight shadowless compact HUD (26×26 pt)
+Toast.show(
+    options: ToastOptions(placement: .cursor, duration: .seconds(1), hasShadow: false)
+) {
+    ToastIconHUDView(systemImage: "checkmark", size: .compact)
 }
 
 // Any custom SwiftUI view
@@ -77,6 +84,8 @@ Toast.show(at: .bottom, duration: .seconds(2)) {
         .background(.regularMaterial, in: Capsule())
 }
 ```
+
+`ToastIconHUDView` provides two size presets via `ToastIconHUDSize`: `.regular` (`40×40 pt`, default) and `.compact` (`26×26 pt`).
 
 ### Width & Line Limit
 
@@ -105,6 +114,22 @@ Toast.show(
 ```
 
 `windowLevel` defaults to `.popUpMenu` while preserving non-activating and click-through panel behavior. Coalesced presentations (`coalesceKey`) keep the existing view and `ToastHandle` while syncing to the latest requested level; lower levels may be occluded by higher-level windows.
+
+### Panel Shadow
+
+```swift
+// System window shadow is enabled by default (hasShadow: true)
+Toast.show("Saved")
+
+// Disable system shadow for compact HUDs or minimal overlays
+Toast.show(
+    options: ToastOptions(placement: .cursor, duration: .seconds(1), hasShadow: false)
+) {
+    ToastIconHUDView(systemImage: "checkmark", size: .compact)
+}
+```
+
+`hasShadow` defaults to `true`. Reused panels and coalesced presentations (`coalesceKey`) automatically sync and invalidate shadow state to match the latest requested value.
 
 ### Manual Dismissal
 

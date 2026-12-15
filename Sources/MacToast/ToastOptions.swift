@@ -125,7 +125,7 @@ public struct ToastHandle: Sendable, Hashable {
     }
 }
 
-/// Configuration options controlling toast placement, timing, coalescing, sizing, and window level.
+/// Configuration options controlling toast placement, timing, coalescing, sizing, window level, and shadow.
 public struct ToastOptions {
     public static var `default`: ToastOptions {
         ToastOptions()
@@ -171,6 +171,12 @@ public struct ToastOptions {
     /// focus. Coalesced presentations apply the latest requested level.
     public var windowLevel: NSWindow.Level
 
+    /// Whether the non-activating toast panel casts a system drop shadow.
+    ///
+    /// Defaults to `true`. Set to `false` for compact HUDs when a crisp, low-footprint silhouette
+    /// is preferred. Coalesced presentations apply the latest requested value.
+    public var hasShadow: Bool
+
     public init(
         placement: ToastPlacement = .top,
         duration: Duration? = nil,
@@ -178,7 +184,8 @@ public struct ToastOptions {
         coalesceWindow: Duration = .milliseconds(400),
         maxWidth: CGFloat? = 420,
         lineLimit: Int? = ToastBannerView.defaultLineLimit,
-        windowLevel: NSWindow.Level = .popUpMenu
+        windowLevel: NSWindow.Level = .popUpMenu,
+        hasShadow: Bool = true
     ) {
         self.placement = placement
         self.duration = duration
@@ -187,5 +194,6 @@ public struct ToastOptions {
         self.maxWidth = maxWidth
         self.lineLimit = lineLimit
         self.windowLevel = windowLevel
+        self.hasShadow = hasShadow
     }
 }
