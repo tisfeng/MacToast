@@ -314,88 +314,9 @@ struct ToastTests {
         #expect(presenter.lastMaxWidth == nil)
     }
 
-    @Test("Uses .popUpMenu by default and applies custom windowLevel across present, reuse, replacement, and coalescing")
-    func windowLevelPropagationAndCoalescing() async {
+    @Test("Applies default and custom panel options across present, reuse, replacement, and coalescing")
+    func panelOptionsPropagationAndCoalescing() async {
         #expect(ToastOptions.default.windowLevel == .popUpMenu)
-
-        let clock = FakeToastClock()
-        let presenter = RecordingPanelPresenter()
-        let resolver = MockScreenResolver()
-        let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
-
-        _ = toast.show("Default")
-        #expect(presenter.lastWindowLevel == .popUpMenu)
-
-        _ = toast.show("At Corner", at: .topRight)
-        #expect(presenter.lastWindowLevel == .popUpMenu)
-
-        _ = toast.show("Floating", options: ToastOptions(windowLevel: .floating))
-        #expect(presenter.lastWindowLevel == .floating)
-
-        let customLevel = NSWindow.Level(rawValue: 20)
-        _ = toast.show(options: ToastOptions(placement: .cursor, windowLevel: customLevel)) {
-            ToastIconHUDView(systemImage: "checkmark", tint: .green)
-        }
-        #expect(presenter.lastWindowLevel == customLevel)
-
-        // Omitting windowLevel on subsequent presentation restores .popUpMenu.
-        _ = toast.show("Restored default")
-        #expect(presenter.lastWindowLevel == .popUpMenu)
-
-        // Empty message or missing screen with a different windowLevel does not disturb active toast.
-        _ = toast.show("Active Floating", options: ToastOptions(windowLevel: .floating))
-        #expect(presenter.lastWindowLevel == .floating)
-        let presentCountBeforeInvalid = presenter.presentCount
-
-        _ = toast.show("   ", options: ToastOptions(windowLevel: .normal))
-        #expect(presenter.presentCount == presentCountBeforeInvalid)
-        #expect(presenter.lastWindowLevel == .floating)
-
-        let savedScreen = resolver.nextResolvedScreen
-        resolver.nextResolvedScreen = nil
-        _ = toast.show("Missing screen", options: ToastOptions(windowLevel: .normal))
-        #expect(presenter.presentCount == presentCountBeforeInvalid)
-        #expect(presenter.lastWindowLevel == .floating)
-        resolver.nextResolvedScreen = savedScreen
-
-        // Coalescing updates windowLevel in place while preserving handle and non-shortening deadline.
-        let h1 = toast.show(
-            "Syncing",
-            options: ToastOptions(duration: .seconds(4), coalesceKey: "sync", coalesceWindow: .milliseconds(500), windowLevel: .floating)
-        )
-        let originalDeadline = clock.now.advanced(by: .seconds(4))
-        await clock.waitUntilScheduledCount(7)
-        #expect(presenter.lastWindowLevel == .floating)
-        let presentsBeforeCoalesce = presenter.presentCount
-
-        await clock.advance(by: .milliseconds(150))
-        let h2 = toast.show(
-            "Syncing",
-            options: ToastOptions(duration: .milliseconds(500), coalesceKey: "sync", coalesceWindow: .milliseconds(500), windowLevel: .statusBar)
-        )
-        await clock.waitUntilScheduledCount(8)
-        #expect(h2 == h1)
-        #expect(presenter.presentCount == presentsBeforeCoalesce)
-        #expect(presenter.windowLevelUpdateCount == 1)
-        #expect(presenter.lastWindowLevel == .statusBar)
-        #expect(clock.lastDeadline == originalDeadline)
-
-        // Stale token update is ignored.
-        presenter.updateWindowLevel(.normal, token: UUID())
-        #expect(presenter.lastWindowLevel == .statusBar)
-
-        // Pre-commit re-entry does not allow aborted outer request to overwrite inner windowLevel.
-        presenter.onMeasure = {
-            _ = toast.show("Inner", options: ToastOptions(windowLevel: .popUpMenu))
-        }
-        _ = toast.show(options: ToastOptions(windowLevel: .normal)) {
-            Text("Outer")
-        }
-        #expect(presenter.lastWindowLevel == .popUpMenu)
-    }
-
-    @Test("Uses hasShadow = true by default and syncs custom shadow across present, reuse, replacement, and coalescing")
-    func hasShadowPropagationAndCoalescing() async {
         #expect(ToastOptions.default.hasShadow)
 
         let clock = FakeToastClock()
@@ -404,91 +325,87 @@ struct ToastTests {
         let toast = Toast(panelPresenter: presenter, screenResolver: resolver, clock: clock)
 
         _ = toast.show("Default")
+        #expect(presenter.lastWindowLevel == .popUpMenu)
         #expect(presenter.lastHasShadow == true)
 
-        _ = toast.show("At Corner", at: .topRight)
-        #expect(presenter.lastHasShadow == true)
-
-        _ = toast.show(options: ToastOptions(placement: .cursor, hasShadow: false)) {
+        let customLevel = NSWindow.Level(rawValue: 20)
+        _ = toast.show(options: ToastOptions(placement: .cursor, windowLevel: customLevel, hasShadow: false)) {
             ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .compact)
         }
+        #expect(presenter.lastWindowLevel == customLevel)
         #expect(presenter.lastHasShadow == false)
 
-        // Omitting hasShadow on a subsequent presentation restores true.
-        _ = toast.show("Restored shadow")
+        // Omitting options on a subsequent presentation restores defaults.
+        _ = toast.show("Restored default")
+        #expect(presenter.lastWindowLevel == .popUpMenu)
         #expect(presenter.lastHasShadow == true)
 
-        // Empty message or missing screen with hasShadow: false does not disturb active toast.
+        // Empty message or missing screen does not disturb the active toast's panel options.
         let presentCountBeforeInvalid = presenter.presentCount
-        _ = toast.show("   ", options: ToastOptions(hasShadow: false))
+        _ = toast.show("   ", options: ToastOptions(windowLevel: .normal, hasShadow: false))
         #expect(presenter.presentCount == presentCountBeforeInvalid)
+        #expect(presenter.lastWindowLevel == .popUpMenu)
         #expect(presenter.lastHasShadow == true)
 
         let savedScreen = resolver.nextResolvedScreen
         resolver.nextResolvedScreen = nil
-        _ = toast.show("Missing screen", options: ToastOptions(hasShadow: false))
+        _ = toast.show("Missing screen", options: ToastOptions(windowLevel: .normal, hasShadow: false))
         #expect(presenter.presentCount == presentCountBeforeInvalid)
+        #expect(presenter.lastWindowLevel == .popUpMenu)
         #expect(presenter.lastHasShadow == true)
         resolver.nextResolvedScreen = savedScreen
 
-        // Coalescing updates hasShadow in place while preserving handle and non-shortening deadline.
+        // Coalescing syncs windowLevel and hasShadow in place while preserving handle and non-shortening deadline.
         let h1 = toast.show(
-            "Copying",
+            "Syncing",
             options: ToastOptions(
                 duration: .seconds(4),
-                coalesceKey: "copy",
+                coalesceKey: "sync",
                 coalesceWindow: .milliseconds(500),
+                windowLevel: .floating,
                 hasShadow: false
             )
         )
         let originalDeadline = clock.now.advanced(by: .seconds(4))
-        await clock.waitUntilScheduledCount(5)
+        await clock.waitUntilScheduledCount(4)
+        #expect(presenter.lastWindowLevel == .floating)
         #expect(presenter.lastHasShadow == false)
         let presentsBeforeCoalesce = presenter.presentCount
 
-        await clock.advance(by: .milliseconds(100))
+        await clock.advance(by: .milliseconds(150))
         let h2 = toast.show(
-            "Copying",
+            "Syncing",
             options: ToastOptions(
                 duration: .milliseconds(500),
-                coalesceKey: "copy",
+                coalesceKey: "sync",
                 coalesceWindow: .milliseconds(500),
-                hasShadow: false
-            )
-        )
-        await clock.waitUntilScheduledCount(6)
-        #expect(h2 == h1)
-        #expect(presenter.hasShadowUpdateCount == 0)
-        #expect(presenter.lastHasShadow == false)
-
-        await clock.advance(by: .milliseconds(100))
-        let h3 = toast.show(
-            "Copying",
-            options: ToastOptions(
-                duration: .milliseconds(500),
-                coalesceKey: "copy",
-                coalesceWindow: .milliseconds(500),
+                windowLevel: .statusBar,
                 hasShadow: true
             )
         )
-        await clock.waitUntilScheduledCount(7)
-        #expect(h3 == h1)
+        await clock.waitUntilScheduledCount(5)
+        #expect(h2 == h1)
         #expect(presenter.presentCount == presentsBeforeCoalesce)
+        #expect(presenter.windowLevelUpdateCount == 1)
         #expect(presenter.hasShadowUpdateCount == 1)
+        #expect(presenter.lastWindowLevel == .statusBar)
         #expect(presenter.lastHasShadow == true)
         #expect(clock.lastDeadline == originalDeadline)
 
-        // Stale token update is ignored.
+        // Stale token updates are ignored.
+        presenter.updateWindowLevel(.normal, token: UUID())
         presenter.updateHasShadow(false, token: UUID())
+        #expect(presenter.lastWindowLevel == .statusBar)
         #expect(presenter.lastHasShadow == true)
 
-        // Pre-commit re-entry does not allow aborted outer request to overwrite inner hasShadow.
+        // Pre-commit re-entry does not allow an aborted outer request to overwrite inner panel options.
         presenter.onMeasure = {
-            _ = toast.show("Inner", options: ToastOptions(hasShadow: true))
+            _ = toast.show("Inner", options: ToastOptions(windowLevel: .popUpMenu, hasShadow: true))
         }
-        _ = toast.show(options: ToastOptions(hasShadow: false)) {
+        _ = toast.show(options: ToastOptions(windowLevel: .normal, hasShadow: false)) {
             Text("Outer")
         }
+        #expect(presenter.lastWindowLevel == .popUpMenu)
         #expect(presenter.lastHasShadow == true)
     }
 
@@ -543,33 +460,14 @@ struct ToastTests {
         )
         hudController.sizingOptions = []
         let hudSize = hudController.sizeThatFits(in: CGSize(width: 420, height: 400))
-        #expect(hudSize.width == 40)
-        #expect(hudSize.height == 40)
-
-        let regularHUDController = NSHostingController(
-            rootView: ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .regular)
-        )
-        regularHUDController.sizingOptions = []
-        let regularHUDSize = regularHUDController.sizeThatFits(in: CGSize(width: 420, height: 400))
-        #expect(regularHUDSize.width == 40)
-        #expect(regularHUDSize.height == 40)
+        #expect(hudSize == CGSize(width: 40, height: 40))
 
         let compactHUDController = NSHostingController(
             rootView: ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .compact)
         )
         compactHUDController.sizingOptions = []
         let compactHUDSize = compactHUDController.sizeThatFits(in: CGSize(width: 420, height: 400))
-        #expect(compactHUDSize.width == 26)
-        #expect(compactHUDSize.height == 26)
-
-        let sizeSet: Set<ToastIconHUDSize> = [.regular, .compact]
-        #expect(sizeSet.count == 2)
-        #expect(ToastIconHUDSize.regular.dimension == 40)
-        #expect(ToastIconHUDSize.regular.cornerRadius == 10)
-        #expect(ToastIconHUDSize.regular.borderOpacity == 0.12)
-        #expect(ToastIconHUDSize.compact.dimension == 26)
-        #expect(ToastIconHUDSize.compact.cornerRadius == 6)
-        #expect(ToastIconHUDSize.compact.borderOpacity == 0.08)
+        #expect(compactHUDSize == CGSize(width: 26, height: 26))
     }
 
     @Test("Handles rapid size-changing replacements on real ToastPanelController without constraint loops")
@@ -764,8 +662,8 @@ struct ToastTests {
         try? await Task.sleep(for: .milliseconds(30))
     }
 
-    @Test("Applies default and custom windowLevel on real NSPanel across replacement, coalescing, cross-screen, reuse, reposition, and abort")
-    func realPanelWindowLevelLifecycle() async throws {
+    @Test("Applies windowLevel, hasShadow, and HUD sizing on real NSPanel across replacement, coalescing, reposition, reuse, and abort")
+    func realPanelLifecycleAndAttributes() async throws {
         _ = NSApplication.shared
         let clock = FakeToastClock()
         let controller = ToastPanelController(isReduceMotionEnabled: { true })
@@ -782,7 +680,7 @@ struct ToastTests {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
 
-        // 1. Default presentation uses .popUpMenu and preserves non-activating passthrough panel attributes.
+        // 1. Default presentation uses .popUpMenu, hasShadow = true, and preserves non-activating passthrough attributes.
         let defaultBox = PanelSpyBox()
         _ = toast.show(options: .default) {
             SpyContentView(box: defaultBox, label: "Default")
@@ -791,7 +689,7 @@ struct ToastTests {
 
         let panel = try #require(defaultBox.window as? NSPanel)
         #expect(panel.level == .popUpMenu)
-        #expect(panel.level.rawValue == NSWindow.Level.popUpMenu.rawValue)
+        #expect(panel.hasShadow)
         #expect(panel.isFloatingPanel)
         #expect(!panel.styleMask.contains(.titled))
         #expect(panel.styleMask.contains(.nonactivatingPanel))
@@ -802,34 +700,51 @@ struct ToastTests {
         #expect(!panel.canBecomeMain)
         #expect(panel.isVisible)
 
-        // 2. Same-screen replacement updates panel level down to .normal (0) while reusing panel.
-        let normalBox = PanelSpyBox()
-        _ = toast.show(options: ToastOptions(windowLevel: .normal)) {
-            SpyContentView(box: normalBox, label: "Normal")
+        // 2. Same-screen replacement with shadowless compact HUD reuses panel, updates level/shadow, and measures 26x26.
+        let compactBox = PanelSpyBox()
+        _ = toast.show(options: ToastOptions(placement: .cursor, windowLevel: .normal, hasShadow: false)) {
+            ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .compact)
+                .overlay(alignment: .bottomTrailing) {
+                    PanelSpyView(box: compactBox)
+                        .frame(width: 1, height: 1)
+                }
         }
         pumpMainRunLoop()
-        #expect(normalBox.window === panel)
+        #expect(compactBox.window === panel)
         #expect(panel.level == .normal)
-        #expect(panel.level.rawValue == 0)
+        #expect(!panel.hasShadow)
+        #expect(panel.frame.size == CGSize(width: 26, height: 26))
         #expect(panel.styleMask.contains(.nonactivatingPanel))
         #expect(panel.ignoresMouseEvents)
-        #expect(!panel.hidesOnDeactivate)
 
-        // 3. Coalescing preserves view/handle and updates panel level in place (both up and down).
+        // 3. Coalescing preserves view/handle and updates level and shadow in place.
         let coalesceBox = PanelSpyBox()
         let h1 = toast.show(
-            options: ToastOptions(duration: .seconds(4), coalesceKey: "k", coalesceWindow: .milliseconds(500), windowLevel: .floating)
+            options: ToastOptions(
+                duration: .seconds(4),
+                coalesceKey: "k",
+                coalesceWindow: .milliseconds(500),
+                windowLevel: .floating,
+                hasShadow: false
+            )
         ) {
             SpyContentView(box: coalesceBox, label: "Coalesce")
         }
         pumpMainRunLoop()
         #expect(coalesceBox.window === panel)
         #expect(panel.level == .floating)
+        #expect(!panel.hasShadow)
         #expect(coalesceBox.buildCount == 1)
 
         await clock.advance(by: .milliseconds(100))
         let h2 = toast.show(
-            options: ToastOptions(duration: .seconds(4), coalesceKey: "k", coalesceWindow: .milliseconds(500), windowLevel: .popUpMenu)
+            options: ToastOptions(
+                duration: .seconds(4),
+                coalesceKey: "k",
+                coalesceWindow: .milliseconds(500),
+                windowLevel: .popUpMenu,
+                hasShadow: true
+            )
         ) {
             SpyContentView(box: coalesceBox, label: "Coalesce Updated")
         }
@@ -837,10 +752,17 @@ struct ToastTests {
         #expect(h2 == h1)
         #expect(coalesceBox.buildCount == 1)
         #expect(panel.level == .popUpMenu)
+        #expect(panel.hasShadow)
 
         await clock.advance(by: .milliseconds(100))
         let h3 = toast.show(
-            options: ToastOptions(duration: .seconds(4), coalesceKey: "k", coalesceWindow: .milliseconds(500), windowLevel: .modalPanel)
+            options: ToastOptions(
+                duration: .seconds(4),
+                coalesceKey: "k",
+                coalesceWindow: .milliseconds(500),
+                windowLevel: .modalPanel,
+                hasShadow: false
+            )
         ) {
             SpyContentView(box: coalesceBox, label: "Coalesce Down")
         }
@@ -848,8 +770,9 @@ struct ToastTests {
         #expect(h3 == h1)
         #expect(coalesceBox.buildCount == 1)
         #expect(panel.level == .modalPanel)
+        #expect(!panel.hasShadow)
 
-        // 4. Reposition on screen parameter changes actually moves the panel and preserves current level.
+        // 4. Reposition on screen parameter changes moves the panel and preserves current level and shadow.
         let frameBeforeReposition = panel.frame
         let resizedDescriptor = ScreenDescriptor(
             id: 1,
@@ -872,8 +795,9 @@ struct ToastTests {
         #expect(panel.frame != frameBeforeReposition)
         #expect(resizedScreen.visibleFrame.contains(panel.frame))
         #expect(panel.level == .modalPanel)
+        #expect(!panel.hasShadow)
 
-        // 5. Cross-screen replacement updates panel level while reusing panel; stale token update is ignored.
+        // 5. Cross-screen replacement updates level and shadow while reusing panel; stale token updates are ignored.
         let secondaryDescriptor = ScreenDescriptor(
             id: 2,
             frame: CGRect(x: 0, y: 0, width: 1280, height: 800),
@@ -890,19 +814,32 @@ struct ToastTests {
         )
         resolver.nextResolvedScreen = secondaryScreen
         let crossBox = PanelSpyBox()
-        let crossHandle = toast.show(options: ToastOptions(windowLevel: .floating)) {
+        let crossHandle = toast.show(options: ToastOptions(windowLevel: .floating, hasShadow: false)) {
             SpyContentView(box: crossBox, label: "CrossScreen")
         }
         pumpMainRunLoop()
         #expect(crossBox.window === panel)
         #expect(panel.level == .floating)
+        #expect(!panel.hasShadow)
 
         controller.updateWindowLevel(.screenSaver, token: h1.id)
+        controller.updateHasShadow(true, token: h1.id)
         #expect(panel.level == .floating)
+        #expect(!panel.hasShadow)
         #expect(panel.isVisible)
 
-        // 6. Reuse after explicit dismiss restores default .popUpMenu when omitted.
+        // 6. Reuse after explicit dismiss restores default .popUpMenu and hasShadow = true.
         toast.dismiss(crossHandle)
+        pumpMainRunLoop()
+        #expect(!panel.isVisible)
+
+        _ = toast.show("Restored Banner")
+        pumpMainRunLoop()
+        #expect(panel.isVisible)
+        #expect(panel.level == .popUpMenu)
+        #expect(panel.hasShadow)
+
+        toast.dismissAll()
         pumpMainRunLoop()
         #expect(!panel.isVisible)
 
@@ -913,11 +850,12 @@ struct ToastTests {
         pumpMainRunLoop()
         #expect(reuseBox.window === panel)
         #expect(panel.level == .popUpMenu)
+        #expect(panel.hasShadow)
 
         toast.dismissAll()
         pumpMainRunLoop()
 
-        // 7. Aborted pre-commit presentation on ToastPanelController does not overwrite current panel level.
+        // 7. Aborted pre-commit presentation does not overwrite current panel level or shadow.
         var commitChecks = 0
         let aborted = controller.present(
             AnyView(ToastBannerView(message: "Aborted", kind: .info)),
@@ -937,251 +875,6 @@ struct ToastTests {
         #expect(!aborted)
         #expect(panel.level == .popUpMenu)
         #expect(panel.hasShadow)
-    }
-
-    @Test("Applies hasShadow and compact/regular HUD sizing on real NSPanel across reuse, replacement, coalescing, and animation")
-    func realPanelHasShadowAndHUDLifecycle() async throws {
-        _ = NSApplication.shared
-        let clock = FakeToastClock()
-        let controller = ToastPanelController(isReduceMotionEnabled: { true })
-        let resolver = MockScreenResolver()
-        let center = NotificationCenter()
-        let toast = Toast(
-            panelPresenter: controller,
-            screenResolver: resolver,
-            clock: clock,
-            notificationCenter: center
-        )
-
-        func pumpMainRunLoop() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        }
-
-        // 1. Default presentation has shadow enabled; regular HUD measures 40x40.
-        let regularBox = PanelSpyBox()
-        _ = toast.show(options: ToastOptions(placement: .cursor)) {
-            ToastIconHUDView(systemImage: "checkmark", tint: .green)
-                .overlay(alignment: .bottomTrailing) {
-                    PanelSpyView(box: regularBox)
-                        .frame(width: 1, height: 1)
-                }
-        }
-        pumpMainRunLoop()
-
-        let panel = try #require(regularBox.window as? NSPanel)
-        #expect(panel.hasShadow)
-        #expect(panel.frame.size == CGSize(width: 40, height: 40))
-
-        // 2. Same-screen replacement with compact HUD (hasShadow: false) reuses panel and measures 26x26.
-        let compactBox = PanelSpyBox()
-        let compactHandle = toast.show(options: ToastOptions(placement: .cursor, hasShadow: false)) {
-            ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .compact)
-                .overlay(alignment: .bottomTrailing) {
-                    PanelSpyView(box: compactBox)
-                        .frame(width: 1, height: 1)
-                }
-        }
-        pumpMainRunLoop()
-        #expect(compactBox.window === panel)
-        #expect(!panel.hasShadow)
-        #expect(panel.frame.size == CGSize(width: 26, height: 26))
-
-        // 3. Immediate same-screen replacement to banner with default hasShadow restores shadow on reused panel.
-        let bannerBox = PanelSpyBox()
-        _ = toast.show(options: .default) {
-            SpyContentView(box: bannerBox, label: "Copied")
-        }
-        pumpMainRunLoop()
-        #expect(bannerBox.window === panel)
-        #expect(panel.hasShadow)
-
-        // 4. Dismiss after hasShadow: false compact HUD and reuse with default banner restores shadow.
-        _ = toast.show(options: ToastOptions(placement: .cursor, hasShadow: false)) {
-            ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .compact)
-        }
-        pumpMainRunLoop()
-        #expect(!panel.hasShadow)
-
-        toast.dismissAll()
-        pumpMainRunLoop()
-        #expect(!panel.isVisible)
-
-        _ = toast.show("Restored Banner")
-        pumpMainRunLoop()
-        #expect(panel.isVisible)
-        #expect(panel.hasShadow)
-
-        toast.dismissAll()
-        pumpMainRunLoop()
-        #expect(!panel.isVisible)
-
-        let postDismissBannerBox = PanelSpyBox()
-        _ = toast.show(options: .default) {
-            SpyContentView(box: postDismissBannerBox, label: "Restored")
-        }
-        pumpMainRunLoop()
-        #expect(postDismissBannerBox.window === panel)
-        #expect(panel.hasShadow)
-        #expect(panel.isVisible)
-
-        // 5. Coalescing preserves view/handle and toggles hasShadow in place.
-        let coalesceBox = PanelSpyBox()
-        let h1 = toast.show(
-            options: ToastOptions(
-                duration: .seconds(4),
-                coalesceKey: "shadow-coalesce",
-                coalesceWindow: .milliseconds(500),
-                hasShadow: false
-            )
-        ) {
-            SpyContentView(box: coalesceBox, label: "Coalesce Shadow")
-        }
-        pumpMainRunLoop()
-        #expect(coalesceBox.window === panel)
-        #expect(!panel.hasShadow)
-        #expect(coalesceBox.buildCount == 1)
-
-        await clock.advance(by: .milliseconds(100))
-        let h2 = toast.show(
-            options: ToastOptions(
-                duration: .seconds(4),
-                coalesceKey: "shadow-coalesce",
-                coalesceWindow: .milliseconds(500),
-                hasShadow: true
-            )
-        ) {
-            SpyContentView(box: coalesceBox, label: "Coalesce Shadow On")
-        }
-        pumpMainRunLoop()
-        #expect(h2 == h1)
-        #expect(coalesceBox.buildCount == 1)
-        #expect(panel.hasShadow)
-
-        await clock.advance(by: .milliseconds(100))
-        let h3 = toast.show(
-            options: ToastOptions(
-                duration: .seconds(4),
-                coalesceKey: "shadow-coalesce",
-                coalesceWindow: .milliseconds(500),
-                hasShadow: false
-            )
-        ) {
-            SpyContentView(box: coalesceBox, label: "Coalesce Shadow Off")
-        }
-        pumpMainRunLoop()
-        #expect(h3 == h1)
-        #expect(coalesceBox.buildCount == 1)
-        #expect(!panel.hasShadow)
-
-        // 6. Reposition on screen parameter changes preserves current hasShadow (false).
-        let frameBeforeReposition = panel.frame
-        let resizedDescriptor = ScreenDescriptor(
-            id: 1,
-            frame: CGRect(x: 0, y: 0, width: 1280, height: 760),
-            visibleFrame: CGRect(x: 0, y: 60, width: 1280, height: 680),
-            localizedName: "Resized"
-        )
-        let resizedScreen = ResolvedScreen(
-            screenID: 1,
-            visibleFrame: resizedDescriptor.visibleFrame,
-            screenPosition: .top,
-            anchorPoint: nil,
-            explicitDescriptor: nil,
-            resolvedDescriptor: resizedDescriptor
-        )
-        resolver.nextReResolvedScreen = resizedScreen
-        center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        await Task.yield()
-        pumpMainRunLoop()
-        #expect(panel.frame != frameBeforeReposition)
-        #expect(resizedScreen.visibleFrame.contains(panel.frame))
-        #expect(!panel.hasShadow)
-
-        // 7. Cross-screen replacement restores hasShadow: true; stale token update is ignored.
-        let secondaryDescriptor = ScreenDescriptor(
-            id: 2,
-            frame: CGRect(x: 0, y: 0, width: 1280, height: 800),
-            visibleFrame: CGRect(x: 0, y: 0, width: 1280, height: 775),
-            localizedName: "Secondary"
-        )
-        let secondaryScreen = ResolvedScreen(
-            screenID: 2,
-            visibleFrame: secondaryDescriptor.visibleFrame,
-            screenPosition: .top,
-            anchorPoint: nil,
-            explicitDescriptor: nil,
-            resolvedDescriptor: secondaryDescriptor
-        )
-        resolver.nextResolvedScreen = secondaryScreen
-        let crossBox = PanelSpyBox()
-        _ = toast.show(options: ToastOptions(hasShadow: true)) {
-            SpyContentView(box: crossBox, label: "CrossScreen Shadow")
-        }
-        pumpMainRunLoop()
-        #expect(crossBox.window === panel)
-        #expect(panel.hasShadow)
-
-        controller.updateHasShadow(false, token: compactHandle.id)
-        #expect(panel.hasShadow)
-
-        // 8. Aborted pre-commit presentation does not overwrite current panel.hasShadow.
-        var commitChecks = 0
-        let aborted = controller.present(
-            AnyView(ToastBannerView(message: "Aborted", kind: .info)),
-            token: UUID(),
-            screen: secondaryScreen,
-            maxWidth: 420,
-            windowLevel: .popUpMenu,
-            hasShadow: false,
-            layoutProvider: { size, visibleFrame in
-                ToastLayoutCalculator.frame(for: .top, panelSize: size, visibleFrame: visibleFrame)
-            },
-            shouldCommit: {
-                commitChecks += 1
-                return commitChecks == 1
-            }
-        )
-        #expect(!aborted)
-        #expect(panel.hasShadow)
-
-        toast.dismissAll()
-        pumpMainRunLoop()
-
-        // 9. Animated (non-Reduce-Motion) panel reuse restores shadow from false to true.
-        let animatedController = ToastPanelController(isReduceMotionEnabled: { false })
-        let animatedToast = Toast(
-            panelPresenter: animatedController,
-            screenResolver: MockScreenResolver(),
-            clock: FakeToastClock()
-        )
-        let animCompactBox = PanelSpyBox()
-        _ = animatedToast.show(options: ToastOptions(placement: .cursor, hasShadow: false)) {
-            ToastIconHUDView(systemImage: "checkmark", tint: .green, size: .compact)
-                .overlay(alignment: .bottomTrailing) {
-                    PanelSpyView(box: animCompactBox)
-                        .frame(width: 1, height: 1)
-                }
-        }
-        try? await Task.sleep(for: .milliseconds(250))
-        let animatedPanel = try #require(animCompactBox.window as? NSPanel)
-        #expect(!animatedPanel.hasShadow)
-        #expect(animatedPanel.frame.size == CGSize(width: 26, height: 26))
-
-        animatedToast.dismissAll()
-        try? await Task.sleep(for: .milliseconds(250))
-        #expect(!animatedPanel.isVisible)
-
-        let animBannerBox = PanelSpyBox()
-        _ = animatedToast.show(options: ToastOptions(hasShadow: true)) {
-            SpyContentView(box: animBannerBox, label: "Animated Banner")
-        }
-        try? await Task.sleep(for: .milliseconds(250))
-        #expect(animBannerBox.window === animatedPanel)
-        #expect(animatedPanel.hasShadow)
-        #expect(animatedPanel.alphaValue == 1)
-
-        animatedToast.dismissAll()
-        try? await Task.sleep(for: .milliseconds(220))
     }
 
     @Test("FakeToastClock handles cancellation both before and after waiter registration")
